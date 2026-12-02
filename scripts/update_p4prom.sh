@@ -153,7 +153,8 @@ if [[ $(id -u) -ne 0 ]]; then
    exit 1
 fi
 
-command -v wget 2> /dev/null || bail "Failed to find wget in path - please install it"
+# Air-gap updates read local files and never download, so wget is not required there.
+[[ -n "$local_tarballs_dir" ]] || command -v wget 2> /dev/null || bail "Failed to find wget in path - please install it"
 
 if command -v getenforce > /dev/null; then
     selinux=$(getenforce)
@@ -423,9 +424,9 @@ update_p4monitor_locks_service() {
         rm -f "/etc/systemd/system/${legacy_service}.service" "/etc/systemd/system/${legacy_service}.timer"
     done
 
+    ensure_jq
     for scriptname in monitor_locks.py p4monitor_locks.sh; do
-        wget -q -O "${bin_dir}/${scriptname}" "https://raw.githubusercontent.com/perforce/p4prometheus/master/scripts/${scriptname}" || \
-            bail "Failed to download ${scriptname}"
+        fetch_repo_script "$scriptname" "$bin_dir"
         chmod 755 "${bin_dir}/${scriptname}"
         chown "$OSUSER:$OSGROUP" "${bin_dir}/${scriptname}"
         apply_bin_selinux_context "${abs_bin_dir}/${scriptname}" || \
@@ -484,6 +485,11 @@ EOF
 
     if [[ ! -d "${bin_dir}/.venv" ]]; then
         bootstrap_monitor_python_env "$bin_dir"
+    fi
+
+    if [[ -n "${local_tarballs_dir:-}" ]]; then
+        msg "Air-gap mode: skipping check_for_updates.sh (it needs GitHub access)"
+        return
     fi
 
     if [[ ! -x "${bin_dir}/check_for_updates.sh" ]]; then
