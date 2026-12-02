@@ -156,12 +156,23 @@ grafana_pkg_installed() {
     fi
 }
 
+# node_exporter is shared with the Helix Core role (install_p4prom.sh). On a host that has both,
+# leave it for uninstall_p4prom.sh to remove so this run cannot silently stop p4_* metrics.
+shared_node_exporter=0
+if [[ -f /etc/systemd/system/p4prometheus.service || -f /etc/systemd/system/p4metrics.service ]]; then
+    shared_node_exporter=1
+fi
+
 remove_everything() {
     UN_COUNT=0
     local svc f
 
     msg "Services:"
     for svc in pint pushgateway prometheus alertmanager victoria-metrics node_exporter; do
+        if [[ "$svc" == node_exporter && $shared_node_exporter -eq 1 ]]; then
+            msg "  skipped: node_exporter is also used by p4prometheus/p4metrics on this host (uninstall_p4prom.sh removes it)"
+            continue
+        fi
         un_unit "$svc"
     done
     un_finish_units
@@ -169,6 +180,9 @@ remove_everything() {
     msg "Binaries:"
     for f in prometheus promtool alertmanager amtool node_exporter pushgateway pint ytt \
              victoria-metrics-prod vmagent-prod vmalert-prod vmauth-prod vmbackup-prod vmrestore-prod vmctl-prod; do
+        [[ "$f" == node_exporter && $shared_node_exporter -eq 1 ]] && continue
+        # vmagent-prod is also installed by install_p4prom.sh -push; keep it while that service exists.
+        [[ "$f" == vmagent-prod && -f /etc/systemd/system/vmagent.service ]] && continue
         un_file "${bin_dir}/${f}"
         un_selinux_context "${bin_dir}/${f}"
     done

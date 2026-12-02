@@ -177,11 +177,22 @@ skip_if_ours() {
     [[ "$(dirname "$real")" == "$SCRIPT_DIR" ]]
 }
 
+# node_exporter is shared with the monitoring-server role (install_prom_graf.sh). On a host that
+# has both, leave it for uninstall_prom_graf.sh to remove so this run cannot stop its metrics.
+shared_node_exporter=0
+if [[ -f /etc/systemd/system/prometheus.service || -f /etc/systemd/system/victoria-metrics.service ]]; then
+    shared_node_exporter=1
+fi
+
 remove_everything() {
     UN_COUNT=0
     msg "Services:"
     local svc
     for svc in p4monitor_locks p4metrics p4prometheus node_exporter vmagent; do
+        if [[ "$svc" == node_exporter && $shared_node_exporter -eq 1 ]]; then
+            msg "  skipped: node_exporter is also used by the monitoring stack on this host (uninstall_prom_graf.sh removes it)"
+            continue
+        fi
         un_unit "$svc"
     done
     un_finish_units
@@ -189,6 +200,7 @@ remove_everything() {
     msg "Binaries and scripts:"
     local f
     for f in node_exporter p4prometheus p4metrics p4prometheus-start.sh p4metrics-start.sh vmagent-prod; do
+        [[ "$f" == node_exporter && $shared_node_exporter -eq 1 ]] && continue
         un_file "${local_bin_dir}/${f}"
         un_selinux_context "${local_bin_dir}/${f}"
     done
