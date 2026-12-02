@@ -249,6 +249,33 @@ the `.adoc` (GitHub renders it, the committed HTML is rebuilt only before releas
 - Found: `install_p4prom.sh` and `update_p4prom.sh` still require `wget` in the path
   (`command -v wget || bail`) even in air-gap mode; pre-existing, not needed there. Open.
 
+## Step 7: wget fix and `update_prom_graf.sh` air-gap check (2026-12-01)
+User decisions: do not push yet (wants to test here and on Gen6/Rocky 8 first); include the
+wget fix; check `update_prom_graf.sh` before pushing.
+- `b521f34` `install_p4prom.sh`/`update_p4prom.sh` no longer require wget under
+  `--local-tarballs-dir`. Verified on p4-05 (Ubuntu 24) with wget moved away and outbound
+  blocked: install and update both exit 0.
+- `update_prom_graf.sh` air-gap review: every inline download goes through
+  `download_and_untar` (node_exporter, prometheus, alertmanager, victoria-metrics, pushgateway),
+  ytt and the rules sources honor the flag, and all of it is version-gated, so a same-version
+  update downloads nothing. Ran it on p4hms inside `unshare -n` (no network at all):
+  exit 0, local ytt and rules used, all four binaries "up-to-date", apt's unreachable repos
+  were only warnings. The inline download branches themselves were not exercised (needs a
+  version bump); they share the helper already proven by install. Gen6 re-test pending.
+- Bugs found and fixed (non-air-gap, release-notes worthy), `557975a` and `3758820`:
+  1. `systemctl reload prometheus` always failed (the unit has no ExecReload), so updated
+     rules were not applied until a restart. Now `systemctl kill --signal=HUP`.
+     Verified: no "reload failed" warning after the change.
+  2. On Ubuntu an unattended `apt-get install` can block on the needrestart dialog (hit with
+     a pending kernel upgrade during the Grafana upgrade). `DEBIAN_FRONTEND=noninteractive`
+     added to every `apt-get install` in the scripts. The block itself was not reproduced a
+     second time, so the fix is by the standard remedy, not by A/B proof.
+- Side effects on p4hms: Grafana upgraded 13.2.3 -> 13.3.2 (the run had network);
+  `install.env` rewritten (only the rules checksum differs); one stale
+  `apt-get -qq -y update` (pid from Nov 30) is still running there, unrelated.
+- Naming trap, not changed: in `update_prom_graf.sh` `isubuntu=0` means Debian/Ubuntu (inverted
+  versus `install_prom_graf.sh`).
+
 ## NEXT STEPS
 - Still ungated by `--local-tarballs-dir`: `pint` (`-pint`), and `install_node.sh` /
   `update_node.sh` (no flag at all); `update_prom_graf.sh` was not checked.
