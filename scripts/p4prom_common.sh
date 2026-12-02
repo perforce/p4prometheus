@@ -108,7 +108,7 @@ ensure_jq () {
     elif command -v yum >/dev/null 2>&1; then
         yum install -y jq >/dev/null 2>&1 || true
     elif command -v apt-get >/dev/null 2>&1; then
-        apt-get install -y jq >/dev/null 2>&1 || true
+        DEBIAN_FRONTEND=noninteractive apt-get install -y jq >/dev/null 2>&1 || true
     fi
     command -v jq >/dev/null 2>&1 || \
         msg "Warning: could not install jq; check_for_updates.sh and EBS volume info will not work until it is installed"
@@ -1444,7 +1444,7 @@ check_aws_cli_version() {
         apt-get remove -y awscli >/dev/null 2>&1 || true
         if [[ ${#pkgs[@]} -gt 0 ]]; then
             # apt-get update -y >/dev/null
-            apt-get install -y "${pkgs[@]}" >/dev/null
+            DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}" >/dev/null
         fi
     else
         bail "Unsupported package manager for automatic AWS CLI installation"

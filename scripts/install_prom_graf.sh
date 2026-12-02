@@ -328,14 +328,14 @@ install_grafana () {
         else
             msg "Air-gap mode: installing grafana from the OS repositories configured on this host"
             if [[ $isubuntu -eq 1 ]]; then
-                apt-get install -y grafana || bail "Air-gap mode: could not install the grafana package from the configured apt repositories. Make it available from a local mirror (see the air-gap section of doc/P4Prometheus_Installation.adoc) or install it yourself and re-run."
+                DEBIAN_FRONTEND=noninteractive apt-get install -y grafana || bail "Air-gap mode: could not install the grafana package from the configured apt repositories. Make it available from a local mirror (see the air-gap section of doc/P4Prometheus_Installation.adoc) or install it yourself and re-run."
             else
                 yum install -y grafana || bail "Air-gap mode: could not install the grafana package from the configured yum/dnf repositories. Make it available from a local mirror (see the air-gap section of doc/P4Prometheus_Installation.adoc) or install it yourself and re-run."
             fi
         fi
     elif [[ $isubuntu -eq 1 ]]; then
         # Modern approach for Ubuntu/Debian - no deprecated apt-key
-        apt-get install -y apt-transport-https software-properties-common wget gnupg
+        DEBIAN_FRONTEND=noninteractive apt-get install -y apt-transport-https software-properties-common wget gnupg
 
         # Add GPG key the modern way
         wget -q -O - https://packages.grafana.com/gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/grafana-archive-keyring.gpg > /dev/null
@@ -344,7 +344,7 @@ install_grafana () {
         echo "deb [signed-by=/usr/share/keyrings/grafana-archive-keyring.gpg] https://packages.grafana.com/oss/deb stable main" | sudo tee /etc/apt/sources.list.d/grafana.list
 
         apt-get update
-        apt-get install -y grafana
+        DEBIAN_FRONTEND=noninteractive apt-get install -y grafana
 
     else    # Assume CentOS
 
