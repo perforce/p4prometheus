@@ -96,8 +96,9 @@ server" is now "P4 Server", "Helix Proxy" is "P4 Proxy", "Helix Authentication S
 Authentication Service", "Helix TeamHub" is "TeamHub"; docs, READMEs, script comments, alert
 summaries, Grafana dashboard descriptions, release notes and earlier session logs were updated.
 Deliberately left alone: lab hostnames such as `bos-helix-02` (real Gen6 machine names; the Gen7
-lab already uses p4c-/p4e- names, which is Battle School Workshop-specific) and the `helix-p4d`
-package name in Dockerfile comments. Also changed after review: "P4 Server replica" is "P4 replica";
+lab already uses p4c-/p4e- names, which is Battle School Workshop-specific). The
+Dockerfile comments now say `p4-server` (the 2025.1 package rename; the `helix-p4d` package remains
+on package.perforce.com only as a transitional package). Also changed after review: "P4 Server replica" is "P4 replica";
 the made-up `helix.p4demo.com` example is `p4.p4demo.com`; the sample health-check titles in
 `cmd/p4metrics/README.md` now read "P4 Search license", "P4 Server connection" and so on.
 Internal Go name `monitorHelixAuthSvc` became `monitorP4AuthSvc` (no `go` toolchain on this host, so
