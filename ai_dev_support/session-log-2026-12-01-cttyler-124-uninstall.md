@@ -95,9 +95,11 @@ wording was changed by reading each result in context, not by blind replacement:
 server" is now "P4 Server", "Helix Proxy" is "P4 Proxy", "Helix Authentication Service" is "P4
 Authentication Service", "Helix TeamHub" is "TeamHub"; docs, READMEs, script comments, alert
 summaries, Grafana dashboard descriptions, release notes and earlier session logs were updated.
-Deliberately left alone: lab hostnames such as `bos-helix-02` (real machine names), the `helix-p4d`
-package name in Dockerfile comments, the `helix.p4demo.com` example address, and the verbatim
-sample health-check output in `cmd/p4metrics/README.md` (that is another product's output).
+Deliberately left alone: lab hostnames such as `bos-helix-02` (real Gen6 machine names; the Gen7
+lab already uses p4c-/p4e- names, which is Battle School Workshop-specific) and the `helix-p4d`
+package name in Dockerfile comments. Also changed after review: "P4 Server replica" is "P4 replica";
+the made-up `helix.p4demo.com` example is `p4.p4demo.com`; the sample health-check titles in
+`cmd/p4metrics/README.md` now read "P4 Search license", "P4 Server connection" and so on.
 Internal Go name `monitorHelixAuthSvc` became `monitorP4AuthSvc` (no `go` toolchain on this host, so
 the rename was checked by grep only; run `go vet`/`go test` before merging). The doc anchor
 `_helix_proxy_installation` became `_p4_proxy_installation`.

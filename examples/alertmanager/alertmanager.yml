@@ -1,5 +1,5 @@
 global:
-  #smtp_from: alertmanager@helix.p4demo.com
+  #smtp_from: alertmanager@p4.p4demo.com
   #smtp_smarthost: localhost:25
   #smtp_require_tls: false
   # Hello is the local machine name

@@ -105,7 +105,7 @@ existing-dir-pass, unwritable-dir-fail — each in its own subshell since
 
 - New **"Expected systemd Services by Role"** table under Deployment Roles
   (verified actual service names created by each script via grep).
-- New **"Combined-Role Hosts"** subsection (e.g., P4 Server replica +
+- New **"Combined-Role Hosts"** subsection (e.g., P4 replica +
   Swarm): run only `install_p4prom.sh`, not `install_node.sh`, to avoid
   duplicate `node_exporter` management.
 - **Automated Installation** section: clarified `p4prom_common.sh` is
