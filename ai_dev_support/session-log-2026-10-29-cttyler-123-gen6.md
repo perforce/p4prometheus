@@ -233,6 +233,22 @@ the `.adoc` (GitHub renders it, the committed HTML is rebuilt only before releas
   `/root/airgap_test/` is left on p4-05.
 - Open: no Ubuntu host for the monitoring-server path (see below).
 
+## Step 6: #122 merged; master merged into this branch (2026-12-01)
+- #122 landed as PR #127 (merge commit 122ec38, rcowham, Nov 23). It was a true merge, not a
+  squash, so no `rebase --onto` and no force-push; plain `git merge origin/master` (48fbd38).
+- Conflicts only in `doc/P4Prometheus_Installation.adoc` (+ generated html). Resolution: kept
+  the air-gap checklist, added the new proxy installer command and its staged files
+  (`p4proxyprometheus.linux-<arch>.gz`, node_exporter) from master. HTML regenerated.
+- Master's updater-manifest change (`update_files.txt`) only affects `check_for_updates.sh`,
+  which air-gap mode skips. Unit tests (29), `test_check_for_updates.sh` and
+  `test_p4proxyprom_install.sh` pass.
+- Re-ran the helix-side air-gap install on p4-05 (Ubuntu 24) with the merged scripts and
+  `-m /p4metrics` (restores its metrics dir): exit 0, same local-source/skip messages,
+  4 services active, 314 `p4_` metrics. Firewall and apt sources reverted afterwards.
+- Gen6 lab was not reachable (ssh timeout), so the Rocky 8 re-test is pending a new address.
+- Found: `install_p4prom.sh` and `update_p4prom.sh` still require `wget` in the path
+  (`command -v wget || bail`) even in air-gap mode; pre-existing, not needed there. Open.
+
 ## NEXT STEPS
 - Still ungated by `--local-tarballs-dir`: `pint` (`-pint`), and `install_node.sh` /
   `update_node.sh` (no flag at all); `update_prom_graf.sh` was not checked.
