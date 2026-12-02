@@ -151,7 +151,8 @@ fi
 
 preflight_check_dirs -b "$local_bin_dir" "/usr/local/bin" -m "$metrics_root" "/hxlogs/metrics"
 
-command -v wget 2> /dev/null || bail "Failed to find wget in path"
+# Air-gap installs read local files and never download, so wget is not required there.
+[[ -n "$local_tarballs_dir" ]] || command -v wget 2> /dev/null || bail "Failed to find wget in path"
 
 if command -v getenforce > /dev/null; then
     selinux=$(getenforce)
