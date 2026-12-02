@@ -3,7 +3,8 @@
 This project keeps release notes in the GitHub release body (generated with
 `--generate-notes` by `scripts/github_draft_release.sh`, then hand-edited), not
 in a file in the repo. This is a draft section to merge into that body.
-Status: DRAFT. Gen6 (Rocky 8) re-test of the merged branch is still pending.
+Status: DRAFT. The merged branch was re-tested air-gapped on Rocky 8 and Ubuntu 24 (see
+the session log of 2026-12-01).
 
 ### Air-Gapped Installation
 
