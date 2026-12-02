@@ -17,7 +17,7 @@ Base: `origin/master` plus a merge of the #123 branch tip (`94702f4`), i.e. mast
 
 ## Design (decisions to review; the issue asked for these to be settled)
 - Two scripts, named like the installers: `uninstall_prom_graf.sh` (monitoring server) and
-  `uninstall_p4prom.sh` (Helix Core server). A calm name was chosen over a DANGER_CLEAN style
+  `uninstall_p4prom.sh` (P4 Server). A calm name was chosen over a DANGER_CLEAN style
   one; the safety behavior is the same: typed `REMOVE` confirmation or `--yes` (refuses with no
   terminal), `--dry-run`, and a plan pass that prints exactly what will go before anything does.
 - Default keeps what holds choices or data: configuration and secrets (`--remove-config`),
@@ -48,10 +48,10 @@ HTML regenerated, PDF not), then two fixes found by testing (below), and release
   kept, services/binaries/state gone); reinstall over the kept data (exit 0, 6 of 6 targets up,
   4 of 4 dashboards, Prometheus data kept); `--purge --remove-grafana` (leftover scan found
   nothing: no units, dirs, repo file or package); reinstall from nothing (same result).
-- Rocky 8 Helix Core server (bos-helix-02): `--purge`, leftover scan clean (p4d and broker
+- Rocky 8 P4 Server (bos-helix-02): `--purge`, leftover scan clean (p4d and broker
   untouched; two `.out` files in the metrics dir are written by the host's legacy SDP monitor,
   not by us), reinstall: 209 `p4_` metrics.
-- Ubuntu 24 Helix Core server (p4-05): default uninstall, then reinstall with `-m /p4metrics`:
+- Ubuntu 24 P4 Server (p4-05): default uninstall, then reinstall with `-m /p4metrics`:
   313 `p4_` metrics.
 - Sandbox test `scripts/tests/test_uninstall.sh` (temp dirs, fake systemctl, skipped on hosts
   with real units): passes on a clean Ubuntu host.
@@ -79,7 +79,7 @@ roles. The PR #129 description said the Ubuntu monitoring-server path was untest
 corrected after this test.
 
 ## State left behind
-- p4-04: running its Helix Core role again; staging copies deleted; `/root/airgap_test/`
+- p4-04: running its P4 Server role again; staging copies deleted; `/root/airgap_test/`
   (scripts and logs only) remains. p4-05 and bos-helix-02: `/root/uninst/` scratch dirs remain.
 - Jump box: monitoring stack reinstalled and running (online install, no firewall).
 - Gen7 p4hms: not touched by the uninstall tests; an hours-old stuck `apt-get update` there was
@@ -88,3 +88,16 @@ corrected after this test.
 ## Next
 - Review and, if wanted, push `cttyler-2026-12-issue124`; open its PR after #123 merges.
 - Proxy uninstaller (needs a scope decision); #126 (`AGENTS.md`) is unblocked.
+
+## Branding cleanup (added at the end of the session)
+The "Helix" / "Helix Core" branding was retired in 2025 (P4 until 2015, Helix from 2015.1). All
+wording was changed by reading each result in context, not by blind replacement: "Helix Core
+server" is now "P4 Server", "Helix Proxy" is "P4 Proxy", "Helix Authentication Service" is "P4
+Authentication Service", "Helix TeamHub" is "TeamHub"; docs, READMEs, script comments, alert
+summaries, Grafana dashboard descriptions, release notes and earlier session logs were updated.
+Deliberately left alone: lab hostnames such as `bos-helix-02` (real machine names), the `helix-p4d`
+package name in Dockerfile comments, the `helix.p4demo.com` example address, and the verbatim
+sample health-check output in `cmd/p4metrics/README.md` (that is another product's output).
+Internal Go name `monitorHelixAuthSvc` became `monitorP4AuthSvc` (no `go` toolchain on this host, so
+the rename was checked by grep only; run `go vet`/`go test` before merging). The doc anchor
+`_helix_proxy_installation` became `_p4_proxy_installation`.

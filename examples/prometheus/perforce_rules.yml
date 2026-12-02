@@ -124,7 +124,7 @@ groups:
     labels:
       severity: warning
     annotations:
-      summary: Endpoint {{ $labels.instance }} HAS (Helix Auth) SSL Certificate expiry warning ({{ $value | printf "%.02f" }} days)
+      summary: Endpoint {{ $labels.instance }} HAS (P4 Auth) SSL Certificate expiry warning ({{ $value | printf "%.02f" }} days)
       description: '{{ $labels.instance }} has been above target for 2 hours.'
       runbook_id: _p4d_has_ssl_certificate_expiry
   - alert: Replication Errors

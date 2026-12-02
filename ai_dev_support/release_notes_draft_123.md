@@ -32,10 +32,10 @@ the session log of 2026-12-01).
   role (including the proxy installer), package mirror setup and the GPG
   choice, capacity to plan for, files to back up, and unsupported cases.
 - Not supported air-gapped: `-pint`, `install_node.sh` and `update_node.sh`
-  (use `install_p4prom.sh` for Helix Core servers). Layouts with a read-only
+  (use `install_p4prom.sh` for P4 Servers). Layouts with a read-only
   root filesystem are not supported.
 - Tested with outbound traffic blocked on Rocky 8.10 (monitoring server and
-  Helix Core server) and Ubuntu 24.04 (Helix Core server).
+  P4 Server) and Ubuntu 24.04 (P4 Server).
 
 ### Bug Fixes
 

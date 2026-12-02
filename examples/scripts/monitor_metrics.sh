@@ -1,5 +1,5 @@
 #!/bin/bash
-# Generate Perforce Helix Core Server monitoring metrics for use with Prometheus (collected via node_explorer)
+# Generate Perforce P4 Server monitoring metrics for use with Prometheus (collected via node_explorer)
 #
 # THIS SCRIPT IS NOW DEPRECATED - use p4metrics from this project instead!!!!
 #

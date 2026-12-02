@@ -1,6 +1,6 @@
 # Copilot Instructions for p4prometheus
 
-This guide helps AI coding agents work productively in the p4prometheus codebase, which integrates Perforce Helix Core Server (p4d) with Prometheus and Grafana for real-time metrics and monitoring.
+This guide helps AI coding agents work productively in the p4prometheus codebase, which integrates Perforce P4 Server (p4d) with Prometheus and Grafana for real-time metrics and monitoring.
 
 ## Architecture Overview
 - **Main Components:**

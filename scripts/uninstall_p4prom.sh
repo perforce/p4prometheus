@@ -1,5 +1,5 @@
 #!/bin/bash
-# Removes what install_p4prom.sh installed on a Helix Core server: node_exporter, p4prometheus,
+# Removes what install_p4prom.sh installed on a P4 Server: node_exporter, p4prometheus,
 # p4metrics and the p4monitor_locks timer, with their systemd units and the updater state file.
 # This is the p4d-server counterpart of uninstall_prom_graf.sh (monitoring server).
 #
@@ -46,7 +46,7 @@ or
 
 uninstall_p4prom.sh -h
 
-Removes what install_p4prom.sh installed on this Helix Core server:
+Removes what install_p4prom.sh installed on this P4 Server:
  - the node_exporter, p4prometheus, p4metrics and p4monitor_locks systemd units
    (and vmagent, if it was installed with -push), stopped and disabled
  - their binaries and the HMS wrapper scripts, monitor_locks.py, p4monitor_locks.sh,
@@ -254,7 +254,7 @@ remove_everything() {
 }
 
 msg ""
-msg "uninstall_p4prom.sh: this will remove the P4Prometheus components from this Helix Core server."
+msg "uninstall_p4prom.sh: this will remove the P4Prometheus components from this P4 Server."
 if [[ $UseSDP -eq 1 ]]; then
     msg "  Mode: SDP (config: ${p4prom_config_dir})"
 else

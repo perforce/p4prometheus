@@ -2026,7 +2026,7 @@ type HASVersionResponse struct {
 	Status     string `json:"status"`
 }
 
-// getAuthVersion retrieves the app version from Helix Auth URL
+// getAuthVersion retrieves the app version from P4 Auth URL
 func (p4m *P4MonitorMetrics) getAuthVersion(url string, skipTLSVerify bool) (string, error) {
 	resp, err := authHTTPClient(skipTLSVerify).Get(url)
 	if err != nil {
@@ -2053,9 +2053,9 @@ func (p4m *P4MonitorMetrics) getAuthVersion(url string, skipTLSVerify bool) (str
 	return versionResp.AppVersion, nil
 }
 
-func (p4m *P4MonitorMetrics) monitorHelixAuthSvc() {
+func (p4m *P4MonitorMetrics) monitorP4AuthSvc() {
 	// Check expiry of HAS SSL certificate - if it exists!
-	p4m.startMonitor("monitorHelixAuthSvc", "p4_auth_ssl_info")
+	p4m.startMonitor("monitorP4AuthSvc", "p4_auth_ssl_info")
 	defer p4m.completeMonitor()
 	if !p4m.config.MonitorP4Auth {
 		return
@@ -3792,7 +3792,7 @@ func (p4m *P4MonitorMetrics) runMonitorFunctions() {
 	p4m.monitorJournalAndLogs()
 	p4m.monitorDirectoryContents()
 	p4m.monitorFilesys()
-	p4m.monitorHelixAuthSvc()
+	p4m.monitorP4AuthSvc()
 	p4m.monitorLicense()
 	p4m.monitorProcesses()
 	p4m.monitorReplicas()

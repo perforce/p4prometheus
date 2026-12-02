@@ -105,7 +105,7 @@ existing-dir-pass, unwritable-dir-fail — each in its own subshell since
 
 - New **"Expected systemd Services by Role"** table under Deployment Roles
   (verified actual service names created by each script via grep).
-- New **"Combined-Role Hosts"** subsection (e.g., Helix Core replica +
+- New **"Combined-Role Hosts"** subsection (e.g., P4 Server replica +
   Swarm): run only `install_p4prom.sh`, not `install_node.sh`, to avoid
   duplicate `node_exporter` management.
 - **Automated Installation** section: clarified `p4prom_common.sh` is
@@ -116,7 +116,7 @@ existing-dir-pass, unwritable-dir-fail — each in its own subshell since
   paths must pre-exist (no more silent auto-mkdir); new table of files that
   always stay under `/etc/*`/`/usr/share/*` regardless of `-d`.
 - **Air-Gapped Installation** section: clarified `p4prom_common.sh` must be
-  pre-staged for all four scripts, not just the two Helix Core server ones.
+  pre-staged for all four scripts, not just the two P4 Server ones.
 
 **Standing rule going forward**: any `.adoc` edit must be followed by
 running `make` (or the specific `%.html`/`%.pdf` targets) in `doc/` and

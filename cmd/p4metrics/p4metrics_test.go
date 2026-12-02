@@ -232,7 +232,7 @@ func TestAuthCommandHelper(t *testing.T) {
 	os.Exit(0)
 }
 
-func TestMonitorHelixAuthSvcConfiguration(t *testing.T) {
+func TestMonitorP4AuthSvcConfiguration(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -270,7 +270,7 @@ func TestMonitorHelixAuthSvcConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			p4m.monitorHelixAuthSvc()
+			p4m.monitorP4AuthSvc()
 
 			if test.wantP4 == 0 {
 				assert.NoFileExists(t, marker)

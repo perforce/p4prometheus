@@ -12,7 +12,7 @@ route:
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 60m
-  receiver: HelixDemo-Slack
+  receiver: P4Demo-Slack
   routes:
   - match:
       severity: critical
@@ -28,9 +28,9 @@ route:
     repeat_interval: 1d
 
 receivers:
-- name: HelixDemo-Slack
+- name: P4Demo-Slack
   slack_configs:
-  - channel: '#helix-alerts'
+  - channel: '#p4-alerts'
     # Set to false for now - to avoid unnecessary posts
     send_resolved: false
 

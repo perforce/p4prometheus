@@ -34,9 +34,9 @@ Some config files always stay under `/etc/*` regardless of `-d` (e.g. `/etc/graf
 
 The existing "Deployment Roles" table names installers and components per role but doesn't explicitly enumerate the systemd services expected to be running on each machine type.
 
-- [ ] Expand documentation with an explicit services-per-role reference table (monitoring server / Helix Core server / other monitored host)
+- [ ] Expand documentation with an explicit services-per-role reference table (monitoring server / P4 Server / other monitored host)
 
-**5. Combined-role machine guidance (e.g., Helix Core replica + Swarm on the same host)**
+**5. Combined-role machine guidance (e.g., P4 Server replica + Swarm on the same host)**
 
 Unclear whether `install_p4prom.sh` and `install_node.sh` can both be run on the same machine (both configure `node_exporter`), and how upgrades behave in that case.
 

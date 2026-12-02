@@ -1,6 +1,6 @@
 # p4proxyprometheus
 
-`p4proxyprometheus` tails a Helix Proxy (`p4p`) log and writes Prometheus
+`p4proxyprometheus` tails a P4 Proxy (`p4p`) log and writes Prometheus
 textfile metrics. It uses the proxy log parser from `go-libp4dlog`; it does not
 create SQL or JSON output.
 

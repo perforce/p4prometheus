@@ -51,7 +51,7 @@
       }
     ]
   },
-  "description": "Perforce Helix Core server stats. Relies on P4Prometheus and related scripts to collect data from your Commit/Edge/Replica servers.\n",
+  "description": "Perforce P4 Server stats. Relies on P4Prometheus and related scripts to collect data from your Commit/Edge/Replica servers.\n",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,

@@ -13,7 +13,7 @@ image:https://img.shields.io/badge/Support-Community-yellow.svg[Support]
 
 == Preface
 
-P4Prometheus integrates Perforce Helix Core Server (`p4d`) with https://prometheus.io/[Prometheus] and related monitoring tools. It collects real-time metrics from `p4d` logs, `p4 monitor`, and related sources, then exposes them for Prometheus collection and Grafana dashboards. The metrics can also drive system alerting.
+P4Prometheus integrates Perforce P4 Server (`p4d`) with https://prometheus.io/[Prometheus] and related monitoring tools. It collects real-time metrics from `p4d` logs, `p4 monitor`, and related sources, then exposes them for Prometheus collection and Grafana dashboards. The metrics can also drive system alerting.
 
 The `p4prometheus` service continuously parses `p4d` logs and writes Prometheus textfile-collector metrics. Other project components interrogate `p4d` and associated logs for supplementary metrics.
 

@@ -456,7 +456,7 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 </li>
 <li><a href="#_automated_installation">2. Automated Installation</a>
 <ul class="sectlevel2">
-<li><a href="#_helix_proxy_installation">2.1. Helix Proxy Installation</a></li>
+<li><a href="#_p4_proxy_installation">2.1. P4 Proxy Installation</a></li>
 <li><a href="#_updating_config_files_for_new_installation">2.2. Updating config files for new installation</a></li>
 <li><a href="#_script_reference">2.3. Script Reference</a>
 <ul class="sectlevel3">
@@ -605,16 +605,16 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../scripts/install_prom_graf.sh">install_prom_graf.sh</a>: Grafana, Prometheus, VictoriaMetrics, node_exporter, Alertmanager, and optional Pushgateway and Pint.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Helix Core server</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">P4 Server</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../scripts/install_p4prom.sh">install_p4prom.sh</a>: node_exporter, p4prometheus, p4metrics, and lock-monitoring scripts.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Helix Proxy server</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">P4 Proxy server</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../scripts/install_p4proxyprom.sh">install_p4proxyprom.sh</a>: node_exporter and p4proxyprometheus for one proxy.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Other monitored server</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../scripts/install_node.sh">install_node.sh</a>: node_exporter only, for example on Swarm, Hansoft, or Helix TeamHub hosts.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../scripts/install_node.sh">install_node.sh</a>: node_exporter only, for example on Swarm, Hansoft, or TeamHub hosts.</p></td>
 </tr>
 </tbody>
 </table>
@@ -640,11 +640,11 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>node_exporter</code>, <code>prometheus</code>, <code>victoria-metrics</code>, <code>alertmanager</code>, <code>grafana-server</code> (package-managed), and optionally <code>pushgateway</code> (<code>-push</code>) and <code>pint</code> (<code>-pint</code>)</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Helix Core server</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">P4 Server</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>node_exporter</code>, <code>p4prometheus</code>, <code>p4metrics</code>, <code>p4monitor_locks.timer</code> (which runs <code>p4monitor_locks.service</code>), and optionally <code>vmagent</code> (with <code>-push</code>)</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Helix Proxy server</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">P4 Proxy server</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>node_exporter</code> and <code>p4proxyprometheus</code></p></td>
 </tr>
 <tr>
@@ -669,10 +669,10 @@ Only <code>node_exporter</code> runs on "other monitored server" hosts; there is
 <div class="sect2">
 <h3 id="_combined_role_hosts">1.2. Combined-Role Hosts</h3>
 <div class="paragraph">
-<p>Some hosts serve more than one role, e.g. a Helix Core replica that also runs Swarm. Do <strong>not</strong> run <code>install_node.sh</code> on a host where <code>install_p4prom.sh</code> has already been (or will be) run: both scripts install and manage <code>node_exporter</code>. <code>install_node.sh</code> replaces <code>/etc/systemd/system/node_exporter.service</code> with its own definition (binary in <code>/usr/local/bin</code>, textfile directory <code>/var/metrics</code>). The <code>p4_*</code> metrics written by p4prometheus and p4metrics then silently stop being exported the next time <code>node_exporter</code> restarts, with no error. If this happens, re-run <code>install_p4prom.sh</code> with the original options; it rewrites the unit and restarts <code>node_exporter</code>. (<code>update_p4prom.sh</code> does not rewrite an existing unit file.)</p>
+<p>Some hosts serve more than one role, e.g. a P4 Server replica that also runs Swarm. Do <strong>not</strong> run <code>install_node.sh</code> on a host where <code>install_p4prom.sh</code> has already been (or will be) run: both scripts install and manage <code>node_exporter</code>. <code>install_node.sh</code> replaces <code>/etc/systemd/system/node_exporter.service</code> with its own definition (binary in <code>/usr/local/bin</code>, textfile directory <code>/var/metrics</code>). The <code>p4_*</code> metrics written by p4prometheus and p4metrics then silently stop being exported the next time <code>node_exporter</code> restarts, with no error. If this happens, re-run <code>install_p4prom.sh</code> with the original options; it rewrites the unit and restarts <code>node_exporter</code>. (<code>update_p4prom.sh</code> does not rewrite an existing unit file.)</p>
 </div>
 <div class="paragraph">
-<p>For a combined Helix Core + Swarm (or other monitored application) host:</p>
+<p>For a combined P4 Server + Swarm (or other monitored application) host:</p>
 </div>
 <div class="ulist">
 <ul>
@@ -705,8 +705,8 @@ instead. See <a href="../cmd/p4proxyprometheus/README.md">proxy collector instru
 </div>
 <div class="paragraph">
 <p><code>p4prom_common.sh</code> is a shared library required by the monitoring-server,
-Helix Core, and proxy install/update scripts. The monitoring-server and Helix
-Core scripts attempt to download a missing library from GitHub; the proxy
+P4 Server, and proxy install/update scripts. The monitoring-server and P4 Server
+scripts attempt to download a missing library from GitHub; the proxy
 scripts require it to be present. Keep the library alongside the scripts,
 especially for air-gapped installs (see <a href="#air-gapped-installation">Section 3.3, &#8220;Air-Gapped Installation&#8221;</a>).</p>
 </div>
@@ -722,7 +722,7 @@ chmod +x install_prom_graf.sh
 </div>
 </div>
 <div class="paragraph">
-<p>For a Helix Core server, download <code>install_p4prom.sh</code> together with <code>p4prom_common.sh</code> into the same directory:</p>
+<p>For a P4 Server, download <code>install_p4prom.sh</code> together with <code>p4prom_common.sh</code> into the same directory:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -739,7 +739,7 @@ chmod +x install_p4prom.sh
 <p>For a non-SDP server, use <code>./install_p4prom.sh -nosdp -h</code> to review the required connection and path options before installing.</p>
 </div>
 <div class="sect2">
-<h3 id="_helix_proxy_installation">2.1. Helix Proxy Installation</h3>
+<h3 id="_p4_proxy_installation">2.1. P4 Proxy Installation</h3>
 <div class="paragraph">
 <p>On a Linux host running systemd, download
 <a href="../scripts/install_p4proxyprom.sh">install_p4proxyprom.sh</a>,
@@ -878,7 +878,7 @@ Note: If /etc/p4prometheus-monitoring/install.env exists from a prior
 <div class="sect3">
 <h4 id="_install_p4prom_sh">2.3.3. install_p4prom.sh</h4>
 <div class="paragraph">
-<p>Installs node_exporter, p4prometheus, p4metrics, and lock monitoring on a Helix Core server.</p>
+<p>Installs node_exporter, p4prometheus, p4metrics, and lock monitoring on a P4 Server.</p>
 </div>
 <div class="listingblock">
 <div class="title">Usage</div>
@@ -923,7 +923,7 @@ Examples:
 <div class="sect3">
 <h4 id="_update_p4prom_sh">2.3.4. update_p4prom.sh</h4>
 <div class="paragraph">
-<p>Updates the monitoring components installed on a Helix Core server.</p>
+<p>Updates the monitoring components installed on a P4 Server.</p>
 </div>
 <div class="listingblock">
 <div class="title">Usage</div>
@@ -971,13 +971,13 @@ Examples:
 <h4 id="_install_p4proxyprom_sh_update_p4proxyprom_sh">2.3.5. install_p4proxyprom.sh / update_p4proxyprom.sh</h4>
 <div class="paragraph">
 <p>Install or update the proxy collector and node_exporter. See
-<a href="#_helix_proxy_installation">Section 2.1, &#8220;Helix Proxy Installation&#8221;</a> for usage, paths, and update behavior.</p>
+<a href="#_p4_proxy_installation">Section 2.1, &#8220;P4 Proxy Installation&#8221;</a> for usage, paths, and update behavior.</p>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_install_node_sh">2.3.6. install_node.sh</h4>
 <div class="paragraph">
-<p>Installs node_exporter on another monitored host, such as a Swarm, Hansoft, or Helix TeamHub server.</p>
+<p>Installs node_exporter on another monitored host, such as a Swarm, Hansoft, or TeamHub server.</p>
 </div>
 <div class="listingblock">
 <div class="title">Usage</div>
@@ -1008,7 +1008,7 @@ Examples:
 <div class="sect3">
 <h4 id="_install_lslocks_sh">2.3.7. install_lslocks.sh</h4>
 <div class="paragraph">
-<p>Installs lock monitoring only, without the full Helix Core monitoring stack.</p>
+<p>Installs lock monitoring only, without the full P4 Server monitoring stack.</p>
 </div>
 <div class="listingblock">
 <div class="title">Usage</div>
@@ -1147,7 +1147,7 @@ Examples:
 <div class="sect3">
 <h4 id="_uninstall_p4prom_sh">2.3.10. uninstall_p4prom.sh</h4>
 <div class="paragraph">
-<p>Removes what <code>install_p4prom.sh</code> installed on a Helix Core server. See <a href="#uninstalling">Section 2.5, &#8220;Uninstalling and Starting Over&#8221;</a>.</p>
+<p>Removes what <code>install_p4prom.sh</code> installed on a P4 Server. See <a href="#uninstalling">Section 2.5, &#8220;Uninstalling and Starting Over&#8221;</a>.</p>
 </div>
 <div class="listingblock">
 <div class="title">Usage</div>
@@ -1161,7 +1161,7 @@ or
 
 uninstall_p4prom.sh -h
 
-Removes what install_p4prom.sh installed on this Helix Core server:
+Removes what install_p4prom.sh installed on this P4 Server:
  - the node_exporter, p4prometheus, p4metrics and p4monitor_locks systemd units
    (and vmagent, if it was installed with -push), stopped and disabled
  - their binaries and the HMS wrapper scripts, monitor_locks.py, p4monitor_locks.sh,
@@ -1222,7 +1222,7 @@ sudo ./update_p4prom.sh 1</code></pre>
 <div class="sect2">
 <h3 id="uninstalling">2.5. Uninstalling and Starting Over</h3>
 <div class="paragraph">
-<p><code>uninstall_prom_graf.sh</code> (monitoring server) and <code>uninstall_p4prom.sh</code> (Helix Core server) reverse the matching installer, so a broken or half-finished install can go back to "nothing installed" and be installed again from scratch. They never download anything and never contact <code>p4d</code>, so they work on a damaged installation. <code>p4prom_common.sh</code> must be in the same directory as the script.</p>
+<p><code>uninstall_prom_graf.sh</code> (monitoring server) and <code>uninstall_p4prom.sh</code> (P4 Server) reverse the matching installer, so a broken or half-finished install can go back to "nothing installed" and be installed again from scratch. They never download anything and never contact <code>p4d</code>, so they work on a damaged installation. <code>p4prom_common.sh</code> must be in the same directory as the script.</p>
 </div>
 <div class="paragraph">
 <p>Always preview first:</p>
@@ -1254,11 +1254,11 @@ sudo ./uninstall_prom_graf.sh</code></pre>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Configuration and secrets: <code>/etc/prometheus</code>, <code>/etc/alertmanager</code> and the provisioned Grafana data source and dashboards (monitoring server); <code>p4prometheus.yaml</code>, <code>p4metrics.yaml</code>, <code>p4monitor_locks.yaml</code> and the <code>.env</code> secrets files (Helix Core server)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Configuration and secrets: <code>/etc/prometheus</code>, <code>/etc/alertmanager</code> and the provisioned Grafana data source and dashboards (monitoring server); <code>p4prometheus.yaml</code>, <code>p4metrics.yaml</code>, <code>p4monitor_locks.yaml</code> and the <code>.env</code> secrets files (P4 Server)</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>--remove-config</code></p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Collected data: the <code>prometheus</code>, <code>victoria-metrics</code>, <code>alertmanager</code> and <code>pushgateway</code> directories under the <code>-d</code> data root (monitoring server); <code>*.prom</code> files in the metrics directory (Helix Core server)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Collected data: the <code>prometheus</code>, <code>victoria-metrics</code>, <code>alertmanager</code> and <code>pushgateway</code> directories under the <code>-d</code> data root (monitoring server); <code>*.prom</code> files in the metrics directory (P4 Server)</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>--remove-data</code></p></td>
 </tr>
 <tr>
@@ -1271,7 +1271,7 @@ sudo ./uninstall_prom_graf.sh</code></pre>
 <p><code>--purge</code> means <code>--remove-config --remove-data</code>; it does not remove Grafana. The data root itself (for example a dedicated volume) is never removed, and a directory that is a mount point is skipped.</p>
 </div>
 <div class="paragraph">
-<p>Paths are read from the state file the installer wrote (<code>/etc/p4prometheus-monitoring/install.env</code>, or <code>p4prom_install.env</code> in the Helix Core server config directory). Pass <code>-d</code>, <code>-b</code>, <code>-m</code> or <code>-c</code> if the state file is missing and you used non-default locations.</p>
+<p>Paths are read from the state file the installer wrote (<code>/etc/p4prometheus-monitoring/install.env</code>, or <code>p4prom_install.env</code> in the P4 Server config directory). Pass <code>-d</code>, <code>-b</code>, <code>-m</code> or <code>-c</code> if the state file is missing and you used non-default locations.</p>
 </div>
 <div class="paragraph">
 <p>On a host that has both roles (see <a href="#_combined_role_hosts">Section 1.2, &#8220;Combined-Role Hosts&#8221;</a>), each uninstaller leaves the shared <code>node_exporter</code> in place and says so; the second uninstaller you run removes it.</p>
@@ -1309,7 +1309,7 @@ sudo ./update_prom_graf.sh</code></pre>
 <i class="fa icon-important" title="Important"></i>
 </td>
 <td class="content">
-Custom <code>-d</code>, <code>-b</code>, and (for the Helix Core and proxy installers) <code>-m</code> paths must already exist (e.g. a volume you have deliberately created or mounted) before running the installer. The scripts fail rather than create missing custom paths, avoiding silent writes to the root filesystem if a volume failed to mount. These paths are also checked with a real test write. For the proxy installer, the default metrics directory <code>/var/metrics</code> is created if missing, but the default binary directory <code>/usr/local/bin</code> must exist.
+Custom <code>-d</code>, <code>-b</code>, and (for the P4 Server and proxy installers) <code>-m</code> paths must already exist (e.g. a volume you have deliberately created or mounted) before running the installer. The scripts fail rather than create missing custom paths, avoiding silent writes to the root filesystem if a volume failed to mount. These paths are also checked with a real test write. For the proxy installer, the default metrics directory <code>/var/metrics</code> is created if missing, but the default binary directory <code>/usr/local/bin</code> must exist.
 </td>
 </tr>
 </table>
@@ -1417,7 +1417,7 @@ sudo ./install_prom_graf.sh -target myp4server:9100 -target replica1:9100</code>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Skip steps that need the internet: the Grafana repository and GPG key, <code>check_for_updates.sh</code>, the <code>uv</code>/<code>.venv</code> setup, and the AWS CLI v2 download (EBS throughput metrics are available only if AWS CLI v2 is already installed).</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Install <code>python3</code> and PyYAML from your mirror on Helix Core servers if they are not already present (used by <code>monitor_locks.py</code>; Python 3.6 with PyYAML 3.12 is sufficient).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Install <code>python3</code> and PyYAML from your mirror on P4 Servers if they are not already present (used by <code>monitor_locks.py</code>; Python 3.6 with PyYAML 3.12 is sufficient).</p></td>
 </tr>
 </tbody>
 </table>
@@ -1462,14 +1462,14 @@ sudo ./install_prom_graf.sh -target myp4server:9100 -target replica1:9100</code>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>pushgateway-&lt;ver&gt;.linux-amd64.tar.gz</code> only if you use <code>-push</code></p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top" rowspan="2"><p class="tableblock">Helix Core servers (<code>install_p4prom.sh</code>, <code>update_p4prom.sh</code>)</p></td>
+<td class="tableblock halign-left valign-top" rowspan="2"><p class="tableblock">P4 Servers (<code>install_p4prom.sh</code>, <code>update_p4prom.sh</code>)</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>node_exporter-&lt;ver&gt;.linux-amd64.tar.gz</code></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4prometheus.linux-amd64.gz</code> and <code>p4metrics.linux-amd64.gz</code> (from the P4Prometheus release)</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top" rowspan="2"><p class="tableblock">Helix Proxy servers (<code>install_p4proxyprom.sh</code>, <code>update_p4proxyprom.sh</code>)</p></td>
+<td class="tableblock halign-left valign-top" rowspan="2"><p class="tableblock">P4 Proxy servers (<code>install_p4proxyprom.sh</code>, <code>update_p4proxyprom.sh</code>)</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>node_exporter-1.12.1.linux-&lt;arch&gt;.tar.gz</code></p></td>
 </tr>
 <tr>
@@ -1478,7 +1478,7 @@ sudo ./install_prom_graf.sh -target myp4server:9100 -target replica1:9100</code>
 </tbody>
 </table>
 <div class="paragraph">
-<p>Not supported air-gapped: <code>-pint</code> (downloads <code>pint</code> from GitHub), and <code>install_node.sh</code> / <code>update_node.sh</code>, which have no <code>--local-tarballs-dir</code> option. Use <code>install_p4prom.sh</code> for Helix Core servers.</p>
+<p>Not supported air-gapped: <code>-pint</code> (downloads <code>pint</code> from GitHub), and <code>install_node.sh</code> / <code>update_node.sh</code>, which have no <code>--local-tarballs-dir</code> option. Use <code>install_p4prom.sh</code> for P4 Servers.</p>
 </div>
 </div>
 <div class="sect3">
@@ -1512,9 +1512,9 @@ sudo ./install_prom_graf.sh -target myp4server:9100 -target replica1:9100</code>
 <div class="content">
 <pre class="highlight"><code class="language-bash" data-lang="bash"># Monitoring server
 sudo ./install_prom_graf.sh -d /data --local-tarballs-dir /opt/installers -grafana-setup
-# Helix Core servers
+# P4 Servers
 sudo ./install_p4prom.sh 1 --local-tarballs-dir /opt/installers
-# Helix Proxy servers
+# P4 Proxy servers
 sudo ./install_p4proxyprom.sh --version "$VERSION" --instance 1 \
   --p4p-log /p4/1/logs/p4p.log --local-tarballs-dir /opt/installers</code></pre>
 </div>
@@ -1537,7 +1537,7 @@ sudo ./install_p4proxyprom.sh --version "$VERSION" --instance 1 \
 <p><strong>Grafana:</strong> a fresh Grafana 13 installation used about 620 MB in <code>/var/lib/grafana</code> (about 500 MB of it bundled plugins) and another 1.4 GB under <code>/usr/share/grafana</code>. With <code>-d</code>, <code>/var/lib/grafana</code> moves to the data volume, but <code>/usr/share/grafana</code> stays on the root filesystem.</p>
 </li>
 <li>
-<p><strong>Helix Core servers:</strong> metrics files in the metrics directory (<code>/hxlogs/metrics</code> by default) and the p4prometheus and p4metrics working files. Check free space on the volumes holding <code>/p4/&lt;instance&gt;/logs</code> and the metrics directory; production SDP log volumes are often nearly full.</p>
+<p><strong>P4 Servers:</strong> metrics files in the metrics directory (<code>/hxlogs/metrics</code> by default) and the p4prometheus and p4metrics working files. Check free space on the volumes holding <code>/p4/&lt;instance&gt;/logs</code> and the metrics directory; production SDP log volumes are often nearly full.</p>
 </li>
 <li>
 <p><strong>journald:</strong> service logs go to the systemd journal; cap it in <code>journald.conf</code> if the root filesystem is small.</p>
@@ -1548,7 +1548,7 @@ sudo ./install_p4proxyprom.sh --version "$VERSION" --instance 1 \
 <div class="sect3">
 <h4 id="_files_to_back_up">3.3.6. Files to back up</h4>
 <div class="paragraph">
-<p>Configuration lives in small, static files that stay under <code>/etc</code> even when <code>-d</code> is used (see <a href="#what-d-relocates">Section 3.1.1, &#8220;What <code>-d</code> does and does not relocate&#8221;</a>). Back these up with your usual host configuration backup: <code>/etc/prometheus/</code>, <code>/etc/alertmanager/</code>, <code>/etc/grafana/grafana.ini</code>, <code>/etc/p4prometheus-monitoring/install.env</code>, and the systemd unit files for the monitoring services. On Helix Core servers, back up <code>/p4/common/site/config/</code> (or <code>/etc/p4prometheus/</code> without SDP). Data directories under <code>-d</code> are backed up separately.</p>
+<p>Configuration lives in small, static files that stay under <code>/etc</code> even when <code>-d</code> is used (see <a href="#what-d-relocates">Section 3.1.1, &#8220;What <code>-d</code> does and does not relocate&#8221;</a>). Back these up with your usual host configuration backup: <code>/etc/prometheus/</code>, <code>/etc/alertmanager/</code>, <code>/etc/grafana/grafana.ini</code>, <code>/etc/p4prometheus-monitoring/install.env</code>, and the systemd unit files for the monitoring services. On P4 Servers, back up <code>/p4/common/site/config/</code> (or <code>/etc/p4prometheus/</code> without SDP). Data directories under <code>-d</code> are backed up separately.</p>
 </div>
 <div class="admonitionblock note">
 <table>
@@ -1567,7 +1567,7 @@ Layouts with a read-only root filesystem are not supported. The installers write
 <div class="sect2">
 <h3 id="_install_state_and_fleet_configuration">3.4. Install State and Fleet Configuration</h3>
 <div class="paragraph">
-<p>Monitoring-server scripts save state in <code>/etc/p4prometheus-monitoring/install.env</code>. Helix Core server scripts use <code>/p4/common/site/config/p4prom_install.env</code> with SDP, or <code>/etc/p4prometheus/p4prom_install.env</code> without it.
+<p>Monitoring-server scripts save state in <code>/etc/p4prometheus-monitoring/install.env</code>. P4 Server scripts use <code>/p4/common/site/config/p4prom_install.env</code> with SDP, or <code>/etc/p4prometheus/p4prom_install.env</code> without it.
 The proxy installer stores its state in <code>/etc/p4prometheus/p4proxyprom_install.env</code> by default.</p>
 </div>
 <div class="paragraph">
@@ -2267,7 +2267,7 @@ export GRAFANA_API_TOKEN="&lt;service account token created above&gt;"</pre>
 <div class="sect2">
 <h3 id="_install_node_exporter">5.4. Install node exporter</h3>
 <div class="paragraph">
-<p>This must be done on the Perforce (Helix Core) server machine (ditto for any other servers such as replicas which are being monitored).</p>
+<p>This must be done on the P4 Server machine (ditto for any other servers such as replicas which are being monitored).</p>
 </div>
 <div class="paragraph">
 <p>Run the following as root:</p>
@@ -2284,7 +2284,7 @@ mv node_exporter-$PVER.linux-amd64/node_exporter /usr/local/bin/</pre>
 </div>
 </div>
 <div class="paragraph">
-<p>If you are installing on a Helix Core commit or replica server, then create a metrics directory, give ownership to account writing metrics, and make sure it has global read access (so <code>node_exporter</code> account can read entries)</p>
+<p>If you are installing on a P4 Server commit or replica, then create a metrics directory, give ownership to account writing metrics, and make sure it has global read access (so <code>node_exporter</code> account can read entries)</p>
 </div>
 <div class="literalblock">
 <div class="content">
@@ -2374,7 +2374,7 @@ sudo systemctl status node_exporter</pre>
 <div class="sect2">
 <h3 id="_install_p4prometheus_details">5.5. Install p4prometheus - details</h3>
 <div class="paragraph">
-<p>This must be done on the Perforce (Helix Core) server machine (and any replica machines).</p>
+<p>This must be done on the P4 Server machine (and any replica machines).</p>
 </div>
 <div class="paragraph">
 <p>This assumes SDP structure is in use on the server, and thus that user <code>perforce</code> exists.</p>
@@ -3017,7 +3017,7 @@ Checking perforce_rules.yml
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-12-01 23:29:11 -0500
+Last updated 2026-12-02 07:52:41 -0500
 </div>
 </div>
 </body>

@@ -67,7 +67,7 @@ Run `p4metrics --sample.config > p4metrics.yaml` to create an example.
 
 Note that [the installer](../../scripts/install_p4prom.sh) will create a default version of this file - suitable for SDP and non-SDP
 
-## Helix Authentication Service monitoring
+## P4 Authentication Service monitoring
 
 `monitor_p4auth` defaults to `true`: when the `Auth::loginhook` extension is
 present, p4metrics connects to its configured HAS URL to collect certificate

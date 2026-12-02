@@ -2,7 +2,7 @@
 # Removes what install_prom_graf.sh installed on the monitoring server: Prometheus, Alertmanager,
 # VictoriaMetrics, node_exporter (and Pushgateway / pint if they were installed), with their
 # systemd units and the updater state file. Grafana is left alone unless --remove-grafana is given.
-# This is the monitoring-server counterpart of uninstall_p4prom.sh (Helix Core servers).
+# This is the monitoring-server counterpart of uninstall_p4prom.sh (P4 Servers).
 #
 # Safe by default: it asks for confirmation, supports --dry-run, and keeps your configuration
 # and collected data unless you ask for them to be removed too. It never downloads anything.
@@ -156,7 +156,7 @@ grafana_pkg_installed() {
     fi
 }
 
-# node_exporter is shared with the Helix Core role (install_p4prom.sh). On a host that has both,
+# node_exporter is shared with the P4 Server role (install_p4prom.sh). On a host that has both,
 # leave it for uninstall_p4prom.sh to remove so this run cannot silently stop p4_* metrics.
 shared_node_exporter=0
 if [[ -f /etc/systemd/system/p4prometheus.service || -f /etc/systemd/system/p4metrics.service ]]; then
