@@ -210,7 +210,7 @@ remove_everything() {
                 msg "  - the grafana package"
             else
                 if command -v apt-get >/dev/null 2>&1; then
-                    DEBIAN_FRONTEND=noninteractive apt-get remove -y grafana >/dev/null 2>&1 || msg "  Warning: could not remove the grafana package"
+                    DEBIAN_FRONTEND=noninteractive apt-get purge -y grafana >/dev/null 2>&1 || msg "  Warning: could not remove the grafana package"
                 elif command -v dnf >/dev/null 2>&1; then
                     dnf remove -y grafana >/dev/null 2>&1 || msg "  Warning: could not remove the grafana package"
                 else
