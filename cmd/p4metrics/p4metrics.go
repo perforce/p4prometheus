@@ -308,8 +308,19 @@ func evaluateMemLimits(
 	pidRSS := make(map[int]int64)                  // pid -> RSS bytes
 	userProcs := make(map[string][]MonitorProcess) // user -> processes
 	cmdProcs := make(map[string][]MonitorProcess)  // cmd -> processes
+	userCommands := make(map[string]*oomUserCommandCounts)
 
 	for _, proc := range processes {
+		counts := userCommands[proc.User]
+		if counts == nil {
+			counts = &oomUserCommandCounts{ByState: make(map[string]int)}
+			userCommands[proc.User] = counts
+		}
+		counts.Total++
+		counts.ByState[proc.State]++
+		if proc.Cmd == "IDLE" {
+			counts.Idle++
+		}
 		rss, err := memReader.GetPIDRSSBytes(proc.Pid)
 		if err != nil {
 			logger.Debugf("Could not get memory for PID %d: %v", proc.Pid, err)
@@ -334,6 +345,7 @@ func evaluateMemLimits(
 			return
 		}
 		killByPID[action.Pid] = struct{}{}
+		action.UserCommands = userCommands[action.User]
 		eval.KillCandidates = append(eval.KillCandidates, action)
 	}
 
@@ -635,6 +647,23 @@ type KillAction struct {
 	ReasonType     string // "cmd_max_percentage", "cmd_max_value", "user_cumulative_max_percentage", "user_cumulative_max_value"
 	MatchedGroup   string // Name of the matched memlimit group
 	ThresholdValue string // The threshold that was exceeded (e.g., "30%" or "2G")
+	UserCommands   *oomUserCommandCounts
+}
+
+type oomUserCommandCounts struct {
+	Total   int            `json:"total"`
+	ByState map[string]int `json:"by_state"`
+	Idle    int            `json:"idle"`
+}
+
+type oomCandidateGroup struct {
+	User         string                `json:"user"`
+	PIDs         []int                 `json:"pids"`
+	ProcessCount int                   `json:"process_count"`
+	RSSBytes     int64                 `json:"rss_bytes"`
+	Threshold    string                `json:"threshold"`
+	Reason       string                `json:"reason"`
+	UserCommands *oomUserCommandCounts `json:"user_commands,omitempty"`
 }
 
 // MemLimitEvaluation holds the results of evaluating memory limits
@@ -707,6 +736,7 @@ type P4MonitorMetrics struct {
 	sdpInstanceSuffix      string
 	p4info                 map[string]string
 	p4license              map[string]string
+	licenseUpdates         licenseUpdater
 	p4log                  string
 	p4journal              string
 	journalPrefix          string
@@ -740,6 +770,7 @@ type P4MonitorMetrics struct {
 	vmAlertURL             string
 	vmAlertUsername        string
 	vmAlertPassword        string
+	oomNotificationTimes   map[string]time.Time
 }
 
 func newP4MonitorMetrics(config *config.Config, envVars *map[string]string, logger *logrus.Logger) (p4m *P4MonitorMetrics) {
@@ -1058,13 +1089,14 @@ func (p4m *P4MonitorMetrics) parseUptime(value string) int64 {
 func (p4m *P4MonitorMetrics) formatLabels(mname string, labels []labelStruct) string {
 	nonBlankLabels := make([]labelStruct, 0)
 	for _, l := range labels {
-		if l.value != "" {
+		if l.value != "" || (mname == "p4_monitor_by_prog" && l.name == "prog") {
 			nonBlankLabels = append(nonBlankLabels, l)
 		}
 	}
 	vals := make([]string, 0)
+	escape := strings.NewReplacer(`\`, `\\`, "\n", `\n`, `"`, `\"`)
 	for _, l := range nonBlankLabels {
-		vals = append(vals, fmt.Sprintf("%s=\"%s\"", l.name, l.value))
+		vals = append(vals, fmt.Sprintf("%s=\"%s\"", l.name, escape.Replace(l.value)))
 	}
 	labelStr := strings.Join(vals, ",")
 	return fmt.Sprintf("%s{%s}", mname, labelStr)
@@ -1080,8 +1112,6 @@ func (p4m *P4MonitorMetrics) formatMetric(mname string, labels []labelStruct, me
 
 func (p4m *P4MonitorMetrics) printMetric(metrics *bytes.Buffer, mname string, labels []labelStruct, metricVal string) {
 	buf := p4m.formatMetric(mname, labels, metricVal)
-	// node_exporter requires doubling of backslashes
-	buf = strings.Replace(buf, `\`, "\\\\", -1)
 	fmt.Fprint(metrics, buf)
 }
 
@@ -1284,6 +1314,10 @@ func (p4m *P4MonitorMetrics) monitorUptime() {
 }
 
 func (p4m *P4MonitorMetrics) parseLicense() {
+	p4m.parseLicenseAt(time.Now())
+}
+
+func (p4m *P4MonitorMetrics) parseLicenseAt(now time.Time) {
 	p4m.metrics = make([]metricStruct, 0)
 	// Called by monitorLicense
 	// Assume that p4m.p4license is already setup with data from p4 license -u
@@ -1331,7 +1365,9 @@ func (p4m *P4MonitorMetrics) parseLicense() {
 	licenseInfo = reSupport.ReplaceAllString(licenseInfoFull, "")
 	licenseInfo = reExpires.ReplaceAllString(licenseInfo, "")
 	licenseInfo = strings.TrimSpace(licenseInfo)
-	if licenseTimeRemaining == "" && supportExpires != "" {
+	if !p4m.licenseUpdates.state.LastSuccess.IsZero() {
+		licenseTimeRemaining = p4m.cachedLicenseTimeRemaining(now)
+	} else if licenseTimeRemaining == "" && supportExpires != "" {
 		if v, ok := p4m.p4info["Server date"]; ok {
 			expSecs, _ := strconv.ParseInt(supportExpires, 10, 64)
 			expT := time.Unix(expSecs, 0)
@@ -1409,28 +1445,16 @@ func (p4m *P4MonitorMetrics) parseLicenseResponse(licenseArr []string) {
 }
 
 func (p4m *P4MonitorMetrics) monitorLicense() {
-	// Server license expiry - parsed from "p4 license -u"
-	p4m.startMonitor("monitorLicense", "p4_license")
-	defer p4m.completeMonitor()
-
-	// Key fields:
-	// ... userCount 893
-	// ... userLimit 1000
-	// ... licenseExpires 1677628800
-	// ... licenseTimeRemaining 34431485
-	// ... supportExpires 1677628800
-	// Note that sometimes you only get supportExpires - we calculate licenseTimeRemaining in that case
-
-	p4cmd, errbuf, p := p4m.newP4CmdPipe("license -u")
-	licenseArr, err := p.Exec(p4cmd).Slice()
-	if err != nil {
-		p4m.handleP4Error("Error running %s: %v, err:%q", p4cmd, err, errbuf)
+	if p4m.config.LicenseUpdates.Mode == "disabled" {
+		p4m.writeLicenseMetrics(time.Now())
 		return
 	}
-	p4m.parseLicenseResponse(licenseArr)
-	p4m.logger.Debugf("License: %q, %q", licenseArr, p4m.p4license)
-	p4m.parseLicense()
-	p4m.writeMetricsFile()
+	if !p4m.initialised || !p4m.loadLicenseState() {
+		return
+	}
+	now := time.Now()
+	p4m.pollLicenseUpdate(now)
+	p4m.writeLicenseMetrics(now)
 }
 
 func (p4m *P4MonitorMetrics) convertToBytes(size string) int64 {
@@ -1956,6 +1980,17 @@ func verifyHostDisabled(lines []string) bool {
 	return false
 }
 
+func authHTTPClient(skipTLSVerify bool) *http.Client {
+	client := &http.Client{Timeout: 30 * time.Second}
+	if skipTLSVerify {
+		client.Transport = &http.Transport{
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			DisableKeepAlives: true,
+		}
+	}
+	return client
+}
+
 // GetCertificateExpiry takes a URL string and returns the expiration date
 // of its SSL certificate. It returns the expiry time and any error encountered.
 func (p4m *P4MonitorMetrics) getCertificateExpiry(certURL string, skipTLSVerify bool) (time.Time, error) {
@@ -1969,18 +2004,8 @@ func (p4m *P4MonitorMetrics) getCertificateExpiry(certURL string, skipTLSVerify 
 		return time.Time{}, fmt.Errorf("URL must use HTTPS scheme")
 	}
 
-	client := &http.Client{
-		// Set a reasonable timeout
-		Timeout: 30 * time.Second,
-	}
-	if skipTLSVerify {
-		client.Transport = &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		}
-	}
-
 	// Make a HEAD request to get the certificate
-	resp, err := client.Head(certURL)
+	resp, err := authHTTPClient(skipTLSVerify).Head(certURL)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("failed to connect: %w", err)
 	}
@@ -2002,8 +2027,8 @@ type HASVersionResponse struct {
 }
 
 // getAuthVersion retrieves the app version from Helix Auth URL
-func (p4m *P4MonitorMetrics) getAuthVersion(url string) (string, error) {
-	resp, err := http.Get(url)
+func (p4m *P4MonitorMetrics) getAuthVersion(url string, skipTLSVerify bool) (string, error) {
+	resp, err := authHTTPClient(skipTLSVerify).Get(url)
 	if err != nil {
 		return "", fmt.Errorf("failed to send request: %v", err)
 	}
@@ -2032,6 +2057,9 @@ func (p4m *P4MonitorMetrics) monitorHelixAuthSvc() {
 	// Check expiry of HAS SSL certificate - if it exists!
 	p4m.startMonitor("monitorHelixAuthSvc", "p4_auth_ssl_info")
 	defer p4m.completeMonitor()
+	if !p4m.config.MonitorP4Auth {
+		return
+	}
 	// TODO: update frequency
 	p4cmd, errbuf, p := p4m.newP4CmdPipe("extension --list --type extensions")
 	ext, err := p.Exec(p4cmd).Match("extension Auth::loginhook").Column(2).String()
@@ -2054,7 +2082,7 @@ func (p4m *P4MonitorMetrics) monitorHelixAuthSvc() {
 		p4m.handleP4Error("Error running %s: %v, err:%q", p4cmd, err, errbuf)
 		return
 	}
-	skipTLSVerify := verifyHostDisabled(lines)
+	skipTLSVerify := !p4m.config.P4AuthSecure || verifyHostDisabled(lines)
 	urlAuth := p4m.extractServiceURL(lines)
 	if !strings.HasPrefix(urlAuth, "https") {
 		p4m.logger.Debug("Auth URL not https so exiting")
@@ -2073,7 +2101,7 @@ func (p4m *P4MonitorMetrics) monitorHelixAuthSvc() {
 		labels: []labelStruct{{name: "url", value: urlAuth}}})
 
 	urlStatus := fmt.Sprintf("%s/status", urlAuth)
-	versionString, err := p4m.getAuthVersion(urlStatus)
+	versionString, err := p4m.getAuthVersion(urlStatus, skipTLSVerify)
 	if err != nil {
 		p4m.logger.Errorf("Error getting Auth status %s: %v", urlStatus, err)
 	} else {
@@ -2169,28 +2197,6 @@ func (p4m *P4MonitorMetrics) getTime(t string) int {
 	return 0
 }
 
-func (p4m *P4MonitorMetrics) getMaxNonSvcCmdTime(lines []string) int {
-	// Extract the max time for any command which isn't a service user
-	maxTime := 0
-	uFieldNum := 3
-	tFieldNum := 4
-	for _, line := range lines {
-		fields := strings.Fields(line)
-		if len(fields) < tFieldNum { // Skip lines that don't have sufficient fields
-			continue
-		}
-		u := fields[uFieldNum-1]
-		if strings.HasPrefix(u, "svc_") { // Ignore service users as very long running
-			continue
-		}
-		t := p4m.getTime(fields[tFieldNum-1])
-		if t > maxTime {
-			maxTime = t
-		}
-	}
-	return maxTime
-}
-
 // getMonitorGroupLabel returns the label for a command based on monitor_groups config
 // Returns empty string if command should be ignored
 func (p4m *P4MonitorMetrics) getMonitorGroupLabel(cmd string) string {
@@ -2207,19 +2213,21 @@ func (p4m *P4MonitorMetrics) getMonitorGroupLabel(cmd string) string {
 	return ""
 }
 
-// MonitorProcess represents a single process from p4 monitor show -l
+// MonitorProcess represents a single process from p4 monitor show.
 type MonitorProcess struct {
 	Pid         int
+	Prog        string
 	State       string
 	User        string
 	TimeSeconds int
 	Cmd         string
 }
 
-// monitorShowResult holds the parsed results from monitor show -l output
+// monitorShowResult holds the parsed results from monitor show output.
 type monitorShowResult struct {
 	processes       []MonitorProcess // List of individual processes
 	cmdCounts       map[string]int
+	progCounts      map[string]int
 	userCounts      map[string]int
 	stateCounts     map[string]int
 	groupCounts     map[string]int
@@ -2228,11 +2236,12 @@ type monitorShowResult struct {
 	maxNonSvcTime   int
 }
 
-// parseMonitorShow parses the output of p4 monitor show -l and returns structured data
+// parseMonitorShow parses the formatted output of p4 monitor show -ale.
 func (p4m *P4MonitorMetrics) parseMonitorShow(monitorOutput []string) *monitorShowResult {
 	result := &monitorShowResult{
 		processes:       make([]MonitorProcess, 0),
 		cmdCounts:       make(map[string]int),
+		progCounts:      make(map[string]int),
 		userCounts:      make(map[string]int),
 		stateCounts:     make(map[string]int),
 		groupCounts:     make(map[string]int),
@@ -2242,24 +2251,30 @@ func (p4m *P4MonitorMetrics) parseMonitorShow(monitorOutput []string) *monitorSh
 
 	// Parse all lines and collect data
 	for _, line := range monitorOutput {
-		fields := strings.Fields(line)
-		if len(fields) < 5 { // Skip lines that don't have sufficient fields
+		fields := strings.Split(line, "|")
+		if len(fields) != 6 {
+			p4m.logger.Warnf("Skipping malformed p4 monitor record: expected 6 fields, got %d", len(fields))
 			continue
+		}
+		for i := range fields {
+			fields[i] = strings.TrimSpace(fields[i])
 		}
 		pid, err := strconv.Atoi(fields[0])
 		if err != nil {
-			// Skip lines with invalid pid
+			p4m.logger.Warnf("Skipping p4 monitor record with invalid PID %q", fields[0])
 			continue
 		}
-		state := fields[1]
-		user := fields[2]
-		timeStr := fields[3]
-		cmd := fields[4]
+		prog := strings.TrimSpace(strings.TrimSuffix(fields[1], " (brokered)"))
+		state := fields[2]
+		user := fields[3]
+		timeStr := fields[4]
+		cmd := fields[5]
 		timeSeconds := p4m.getTime(timeStr)
 
 		// Store process record
 		proc := MonitorProcess{
 			Pid:         pid,
+			Prog:        prog,
 			State:       state,
 			User:        user,
 			TimeSeconds: timeSeconds,
@@ -2269,12 +2284,16 @@ func (p4m *P4MonitorMetrics) parseMonitorShow(monitorOutput []string) *monitorSh
 
 		// Count by command
 		result.cmdCounts[cmd]++
+		result.progCounts[prog]++
 
 		// Count by user
 		result.userCounts[user]++
 
 		// Count by state
 		result.stateCounts[state]++
+		if !strings.HasPrefix(user, "svc_") && timeSeconds > result.maxNonSvcTime {
+			result.maxNonSvcTime = timeSeconds
+		}
 
 		// Group counts and runtime (if monitor_groups configured)
 		// Only count running processes (state 'R'), not blocked ('B') or idle ('I')
@@ -2291,10 +2310,39 @@ func (p4m *P4MonitorMetrics) parseMonitorShow(monitorOutput []string) *monitorSh
 		}
 	}
 
-	// Calculate max non-svc command time
-	result.maxNonSvcTime = p4m.getMaxNonSvcCmdTime(monitorOutput)
-
 	return result
+}
+
+func isCumulativeOOMAction(action KillAction) bool {
+	return action.ReasonType == "user_cumulative_max_percentage" || action.ReasonType == "user_cumulative_max_value"
+}
+
+func groupOOMCandidates(actions []KillAction) []oomCandidateGroup {
+	type groupKey struct {
+		user, reason, threshold string
+	}
+	indexes := make(map[groupKey]int)
+	var groups []oomCandidateGroup
+	for _, action := range actions {
+		if !isCumulativeOOMAction(action) {
+			continue
+		}
+		key := groupKey{action.User, action.ReasonType, action.ThresholdValue}
+		index, exists := indexes[key]
+		if !exists {
+			index = len(groups)
+			indexes[key] = index
+			groups = append(groups, oomCandidateGroup{
+				User: action.User, Reason: action.ReasonType, Threshold: action.ThresholdValue,
+				UserCommands: action.UserCommands,
+			})
+		}
+		group := &groups[index]
+		group.PIDs = append(group.PIDs, action.Pid)
+		group.ProcessCount++
+		group.RSSBytes += action.RSSBytes
+	}
+	return groups
 }
 
 func (p4m *P4MonitorMetrics) buildOOMSlackMessage(kind string, actions []KillAction) string {
@@ -2307,6 +2355,9 @@ func (p4m *P4MonitorMetrics) buildOOMSlackMessage(kind string, actions []KillAct
 	}
 	msg := fmt.Sprintf("%s: %d candidates detected.\n", label, len(actions))
 	for _, action := range actions {
+		if isCumulativeOOMAction(action) {
+			continue
+		}
 		msg += fmt.Sprintf("• PID %d user=%s cmd=%s rss=%s pct=%.1f%% threshold=%s reason=%s\n",
 			action.Pid,
 			action.User,
@@ -2317,7 +2368,49 @@ func (p4m *P4MonitorMetrics) buildOOMSlackMessage(kind string, actions []KillAct
 			action.ReasonType,
 		)
 	}
+	for _, group := range groupOOMCandidates(actions) {
+		pids := make([]string, 0, len(group.PIDs))
+		for _, pid := range group.PIDs {
+			pids = append(pids, strconv.Itoa(pid))
+		}
+		msg += fmt.Sprintf("• user=%s processes=%d PIDs=%s candidate_rss=%s threshold=%s reason=%s",
+			group.User, group.ProcessCount, strings.Join(pids, ","), humanizeBytes(group.RSSBytes),
+			group.Threshold, group.Reason)
+		if counts := group.UserCommands; counts != nil {
+			states := make([]string, 0, len(counts.ByState))
+			for state := range counts.ByState {
+				states = append(states, state)
+			}
+			sort.Strings(states)
+			stateCounts := make([]string, 0, len(states))
+			for _, state := range states {
+				stateCounts = append(stateCounts, fmt.Sprintf("%s=%d", state, counts.ByState[state]))
+			}
+			msg += fmt.Sprintf("; user_commands=%d states=(%s) IDLE=%d",
+				counts.Total, strings.Join(stateCounts, ", "), counts.Idle)
+		}
+		msg += "\n"
+	}
 	return strings.TrimSpace(msg)
+}
+
+func (p4m *P4MonitorMetrics) oomNotificationCoolingDown(route, kind string, now time.Time) bool {
+	if p4m.config.Notifications.CooldownSeconds == 0 {
+		return false
+	}
+	last, sent := p4m.oomNotificationTimes[route+"/"+kind]
+	if sent && now.Sub(last).Seconds() < float64(p4m.config.Notifications.CooldownSeconds) {
+		p4m.logger.Debugf("OOM %s notification cooldown active for %s alert", route, kind)
+		return true
+	}
+	return false
+}
+
+func (p4m *P4MonitorMetrics) recordOOMNotification(route, kind string) {
+	if p4m.oomNotificationTimes == nil {
+		p4m.oomNotificationTimes = make(map[string]time.Time)
+	}
+	p4m.oomNotificationTimes[route+"/"+kind] = time.Now()
 }
 
 func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []KillAction) {
@@ -2325,6 +2418,9 @@ func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []Kil
 		return
 	}
 	if len(actions) == 0 {
+		return
+	}
+	if p4m.oomNotificationCoolingDown("slack", kind, time.Now()) {
 		return
 	}
 	msg := p4m.buildOOMSlackMessage(kind, actions)
@@ -2383,11 +2479,29 @@ func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []Kil
 		p4m.logger.Warnf("OOM Slack notification failed with HTTP %d", resp.StatusCode)
 		return
 	}
+	if slackMode == "bot" {
+		var result struct {
+			OK    bool   `json:"ok"`
+			Error string `json:"error"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			p4m.logger.Warnf("Failed to decode OOM Slack response: %v", err)
+			return
+		}
+		if !result.OK {
+			p4m.logger.Warnf("OOM Slack notification failed: %s", result.Error)
+			return
+		}
+	}
+	p4m.recordOOMNotification("slack", kind)
 	p4m.logger.Infof("OOM Slack notification sent for %s alert", kind)
 }
 
 func (p4m *P4MonitorMetrics) sendOOMVMAgentAlert(kind string, actions []KillAction) {
-	if p4m == nil || len(actions) == 0 || p4m.vmAlertURL == "" || p4m.vmAlertUsername == "" || p4m.vmAlertPassword == "" {
+	if p4m == nil || p4m.config == nil || len(actions) == 0 || p4m.vmAlertURL == "" || p4m.vmAlertUsername == "" || p4m.vmAlertPassword == "" {
+		return
+	}
+	if p4m.oomNotificationCoolingDown("vmagent", kind, time.Now()) {
 		return
 	}
 	type oomCandidate struct {
@@ -2412,19 +2526,21 @@ func (p4m *P4MonitorMetrics) sendOOMVMAgentAlert(kind string, actions []KillActi
 		})
 	}
 	payload := struct {
-		Event       string         `json:"event"`
-		Customer    string         `json:"customer"`
-		ServerID    string         `json:"serverid"`
-		SDPInstance string         `json:"sdp_instance,omitempty"`
-		Timestamp   string         `json:"timestamp"`
-		Candidates  []oomCandidate `json:"candidates"`
+		Event           string              `json:"event"`
+		Customer        string              `json:"customer"`
+		ServerID        string              `json:"serverid"`
+		SDPInstance     string              `json:"sdp_instance,omitempty"`
+		Timestamp       string              `json:"timestamp"`
+		Candidates      []oomCandidate      `json:"candidates"`
+		CandidateGroups []oomCandidateGroup `json:"candidate_groups,omitempty"`
 	}{
-		Event:       "oom_kill_candidate",
-		Customer:    p4m.vmAlertUsername,
-		ServerID:    p4m.serverID,
-		SDPInstance: p4m.sdpInstance,
-		Timestamp:   time.Now().UTC().Format(time.RFC3339),
-		Candidates:  candidates,
+		Event:           "oom_kill_candidate",
+		Customer:        p4m.vmAlertUsername,
+		ServerID:        p4m.serverID,
+		SDPInstance:     p4m.sdpInstance,
+		Timestamp:       time.Now().UTC().Format(time.RFC3339),
+		Candidates:      candidates,
+		CandidateGroups: groupOOMCandidates(actions),
 	}
 	if kind == "actual" {
 		payload.Event = "oom_kill"
@@ -2451,6 +2567,7 @@ func (p4m *P4MonitorMetrics) sendOOMVMAgentAlert(kind string, actions []KillActi
 		p4m.logger.Warnf("vmagent OOM alert push failed with HTTP %d", resp.StatusCode)
 		return
 	}
+	p4m.recordOOMNotification("vmagent", kind)
 	p4m.logger.Infof("Pushed %s OOM alert to vmagent endpoint", kind)
 }
 
@@ -2458,10 +2575,7 @@ func (p4m *P4MonitorMetrics) monitorProcesses() {
 	// Monitor metrics summarised by cmd or user
 	p4m.startMonitor("monitorProcesses", "p4_monitor")
 	defer p4m.completeMonitor()
-	// Exepected columns in monitor show -l output:
-	// Pid, state, user, time, cmd
-	// 	8764 R user 00:00:00 edit
-	p4cmd, errbuf, p := p4m.newP4CmdPipe("monitor show -l")
+	p4cmd, errbuf, p := p4m.newP4CmdPipe(`-F "%id%|%prog%|%runstate%|%user%|%elapsed%|%function%" monitor show -ale`)
 	monitorOutput, err := p.Exec(p4cmd).Slice()
 	if err != nil {
 		p4m.handleP4Error("Error running %s: %v, err:%q", p4cmd, err, errbuf)
@@ -2479,6 +2593,15 @@ func (p4m *P4MonitorMetrics) monitorProcesses() {
 			mtype:  "counter",
 			value:  fmt.Sprintf("%d", count),
 			labels: []labelStruct{{name: "cmd", value: cmd}}})
+	}
+	if p4m.config.CmdsByProg {
+		for prog, count := range result.progCounts {
+			p4m.metrics = append(p4m.metrics, metricStruct{name: "p4_monitor_by_prog",
+				help:   "P4 processes by program in monitor table",
+				mtype:  "gauge",
+				value:  fmt.Sprintf("%d", count),
+				labels: []labelStruct{{name: "prog", value: prog}}})
+		}
 	}
 
 	// Output grouped command metrics if configured
@@ -3758,6 +3881,7 @@ func main() {
 		env = sourceEnvVars()
 	}
 	p4m := newP4MonitorMetrics(cfg, &env, logger)
+	defer p4m.stopLicenseUpdates()
 	p4m.version = version.Version
 	iterations := -1
 	if *dryrun {
@@ -3768,6 +3892,9 @@ func main() {
 	}
 
 	ticker := time.NewTicker(p4m.config.UpdateInterval)
+	defer func() { ticker.Stop() }()
+	licenseTicker := time.NewTicker(time.Second)
+	defer licenseTicker.Stop()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
@@ -3775,11 +3902,26 @@ func main() {
 	count := 1
 	for {
 		if iterations > -1 && count >= iterations {
+			if p4m.licenseUpdates.cancel != nil {
+				p4m.logger.Debug("Waiting for final dry-run license update")
+				select {
+				case result := <-p4m.licenseUpdates.results:
+					p4m.finishLicenseUpdate(result)
+				case sig := <-sigs:
+					p4m.logger.Infof("Stopping final dry-run license update due to signal %v", sig)
+				}
+			}
 			p4m.logger.Infof("Exiting after %d iterations due to max.iterations=%d", iterations, *maxIterations)
 			p4m.stopTailers()
 			break
 		}
 		select {
+		case result := <-p4m.licenseUpdates.results:
+			p4m.finishLicenseUpdate(result)
+		case <-licenseTicker.C:
+			if p4m.config.LicenseUpdates.Mode == "scheduled" {
+				p4m.startLicenseUpdate(time.Now())
+			}
 		case sig := <-sigs:
 			if sig == syscall.SIGHUP {
 				p4m.logger.Debug("Received signal SIGHUP, reloading config and calling runMonitorFunctions")
@@ -3796,8 +3938,10 @@ func main() {
 				p4m.config = cfg
 				p4m.env = &env
 				p4m.initialised = false // Force re-init
+				ticker.Stop()
 				ticker = time.NewTicker(p4m.config.UpdateInterval)
 				p4m.runMonitorFunctions()
+				count++
 			} else {
 				p4m.logger.Infof("Terminating due to signal %v", sig)
 				p4m.stopTailers()
@@ -3805,7 +3949,7 @@ func main() {
 			}
 		case <-ticker.C:
 			p4m.runMonitorFunctions()
+			count++
 		}
-		count += 1
 	}
 }

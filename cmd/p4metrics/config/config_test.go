@@ -52,6 +52,91 @@ func TestValidConfig(t *testing.T) {
 	}
 }
 
+func TestCmdsByProgConfig(t *testing.T) {
+	for _, test := range []struct {
+		settings string
+		want     bool
+	}{
+		{"", true},
+		{"\ncmds_by_prog: true\n", true},
+		{"\ncmds_by_prog: false\n", false},
+	} {
+		cfg := loadOrFail(t, defaultConfig+test.settings)
+		if cfg.CmdsByProg != test.want {
+			t.Errorf("cmds_by_prog %q: got %v, want %v", test.settings, cfg.CmdsByProg, test.want)
+		}
+	}
+}
+
+func TestP4AuthConfig(t *testing.T) {
+	for _, test := range []struct {
+		name, settings  string
+		monitor, secure bool
+	}{
+		{"defaults", "", true, true},
+		{"disabled", "\nmonitor_p4auth: false\n", false, true},
+		{"insecure", "\np4auth_secure: false\n", true, false},
+		{"both disabled", "\nmonitor_p4auth: false\np4auth_secure: false\n", false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := loadOrFail(t, defaultConfig+test.settings)
+			if cfg.MonitorP4Auth != test.monitor || cfg.P4AuthSecure != test.secure {
+				t.Errorf("got monitor_p4auth=%v p4auth_secure=%v", cfg.MonitorP4Auth, cfg.P4AuthSecure)
+			}
+		})
+	}
+}
+
+func TestLicenseUpdatesConfig(t *testing.T) {
+	cfg := loadOrFail(t, defaultConfig)
+	checkValue(t, "LicenseUpdates.Mode", cfg.LicenseUpdates.Mode, "every_update")
+	checkValueDuration(t, "LicenseUpdates.StartWindow", cfg.LicenseUpdates.StartWindow, 5*time.Minute)
+	if cfg.LicenseUpdates.Location != time.Local {
+		t.Fatal("expected host timezone by default")
+	}
+
+	cfg = loadOrFail(t, defaultConfig+`
+license_updates:
+  mode: scheduled
+  times: ["01:00", "23:30"]
+  timezone: Europe/London
+  start_window: 2m
+`)
+	checkValue(t, "LicenseUpdates.Mode", cfg.LicenseUpdates.Mode, "scheduled")
+	checkValue(t, "LicenseUpdates.Location", cfg.LicenseUpdates.Location.String(), "Europe/London")
+	checkValueDuration(t, "LicenseUpdates.StartWindow", cfg.LicenseUpdates.StartWindow, 2*time.Minute)
+	if len(cfg.LicenseUpdates.Times) != 2 {
+		t.Fatalf("expected two times, got %v", cfg.LicenseUpdates.Times)
+	}
+	cfg = loadOrFail(t, defaultConfig+"\nlicense_updates:\n  mode: disabled\n")
+	checkValue(t, "LicenseUpdates.Mode", cfg.LicenseUpdates.Mode, "disabled")
+	loadOrFail(t, SampleConfig)
+}
+
+func TestInvalidLicenseUpdatesConfig(t *testing.T) {
+	for _, test := range []struct {
+		name, settings, message string
+	}{
+		{"mode", "mode: daily", "license_updates.mode"},
+		{"missing times", "mode: scheduled", "license_updates.times"},
+		{"empty times", "mode: scheduled\n  times: []", "license_updates.times"},
+		{"invalid hour", `times: ["24:00"]`, "license_updates.times"},
+		{"invalid minute", `times: ["01:60"]`, "license_updates.times"},
+		{"short hour", `times: ["1:00"]`, "license_updates.times"},
+		{"seconds", `times: ["01:00:00"]`, "license_updates.times"},
+		{"duplicate", `times: ["01:00", "01:00"]`, "duplicate license_updates.times"},
+		{"timezone", "timezone: Invalid/Timezone", "license_updates.timezone"},
+		{"zero window", "start_window: 0s", "license_updates.start_window"},
+		{"negative window", "start_window: -1m", "license_updates.start_window"},
+		{"large window", "start_window: 24h", "license_updates.start_window"},
+		{"invalid duration", "start_window: tomorrow", "invalid configuration"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ensureFail(t, defaultConfig+"\nlicense_updates:\n  "+test.settings+"\n", test.message)
+		})
+	}
+}
+
 func TestValidConfig2(t *testing.T) {
 	cfg := loadOrFail(t, config2)
 	checkValue(t, "MaxJournalSize", cfg.MaxJournalSize, "100M")
@@ -129,6 +214,27 @@ func TestValidSlackNotificationsConfig(t *testing.T) {
 	if cfg.Notifications.Slack.ChannelID != "C1234567890" {
 		t.Fatalf("Expected channel_id parsed correctly")
 	}
+}
+
+func TestNotificationCooldownConfig(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		settings string
+		want     int
+	}{
+		{"omitted section", "", 300},
+		{"existing slack settings", "\nnotifications:\n  slack:\n    enabled: false\n", 300},
+		{"custom cooldown", "\nnotifications:\n  cooldown_seconds: 900\n", 900},
+		{"disabled cooldown", "\nnotifications:\n  cooldown_seconds: 0\n", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := loadOrFail(t, defaultConfig+test.settings)
+			if cfg.Notifications.CooldownSeconds != test.want {
+				t.Fatalf("got cooldown %d, want %d", cfg.Notifications.CooldownSeconds, test.want)
+			}
+		})
+	}
+	ensureFail(t, defaultConfig+"\nnotifications:\n  cooldown_seconds: -1\n", "notifications.cooldown_seconds")
 }
 
 const configWithSlackNotificationEnvironment = `

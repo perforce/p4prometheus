@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -191,6 +193,107 @@ func TestGetCertificateExpiryTLSVerification(t *testing.T) {
 	assert.Equal(t, server.Certificate().NotAfter, expiry)
 }
 
+func TestAuthCommandHelper(t *testing.T) {
+	index := -1
+	for i, arg := range os.Args {
+		if arg == "--" {
+			index = i
+			break
+		}
+	}
+	if index == -1 {
+		return
+	}
+	args := os.Args[index+1:]
+	if len(args) < 5 {
+		os.Exit(2)
+	}
+	marker, serviceURL, verifyHost, extension := args[0], args[1], args[2], args[3]
+	f, err := os.OpenFile(marker, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		os.Exit(2)
+	}
+	if _, err := f.WriteString("p4\n"); err != nil {
+		os.Exit(2)
+	}
+	if err := f.Close(); err != nil {
+		os.Exit(2)
+	}
+	switch strings.Join(args[4:], " ") {
+	case "extension --list --type extensions":
+		if extension == "present" {
+			fmt.Println("extension Auth::loginhook")
+		}
+	case "extension --configure Auth::loginhook -o":
+		fmt.Printf("Service-URL:\n\t%s\nVerify-Host:\n\t%s\n", serviceURL, verifyHost)
+	default:
+		os.Exit(2)
+	}
+	os.Exit(0)
+}
+
+func TestMonitorHelixAuthSvcConfiguration(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method == http.MethodGet && r.URL.Path == "/status" {
+			fmt.Fprint(w, `{"app_version":"1.2.3","status":"ok"}`)
+		}
+	}))
+	defer server.Close()
+
+	for _, test := range []struct {
+		name, verifyHost, extension  string
+		monitor, secure, wantMetrics bool
+		wantP4, wantRequests         int
+	}{
+		{"disabled", "true", "present", false, true, false, 0, 0},
+		{"extension absent", "true", "absent", true, true, false, 1, 0},
+		{"secure self-signed", "true", "present", true, true, false, 2, 0},
+		{"config skips verification", "true", "present", true, false, true, 2, 2},
+		{"extension skips verification", "false", "present", true, true, true, 2, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			requests.Store(0)
+			dir := t.TempDir()
+			marker := path.Join(dir, "p4-calls")
+			cfg := config.Config{MetricsRoot: dir, MonitorP4Auth: test.monitor, P4AuthSecure: test.secure}
+			env := map[string]string{}
+			logger := logrus.New()
+			logger.SetOutput(io.Discard)
+			p4m := newP4MonitorMetrics(&cfg, &env, logger)
+			p4m.serverID = "test"
+			p4m.p4Cmd = fmt.Sprintf("%q -test.run=^TestAuthCommandHelper$ -- %q %q %q %q",
+				os.Args[0], marker, server.URL, test.verifyHost, test.extension)
+			metricsFile := p4m.metricsFilename("p4_auth_ssl_info")
+			if err := os.WriteFile(metricsFile, []byte("stale"), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			p4m.monitorHelixAuthSvc()
+
+			if test.wantP4 == 0 {
+				assert.NoFileExists(t, marker)
+			} else {
+				calls, err := os.ReadFile(marker)
+				if assert.NoError(t, err) {
+					assert.Equal(t, test.wantP4, strings.Count(string(calls), "p4\n"))
+				}
+			}
+			assert.Equal(t, int32(test.wantRequests), requests.Load())
+			if test.wantMetrics {
+				output, err := os.ReadFile(metricsFile)
+				if assert.NoError(t, err) {
+					assert.Contains(t, string(output), "p4_auth_ssl_cert_expires")
+					assert.Contains(t, string(output), `p4_auth_version{serverid="test",version="1.2.3"} 1`)
+				}
+			} else {
+				assert.NoFileExists(t, metricsFile)
+			}
+		})
+	}
+}
+
 func TestOOMSlackMessageFormatting(t *testing.T) {
 	cfg := config.Config{
 		Notifications: config.NotificationConfig{
@@ -233,19 +336,91 @@ func TestSendOOMVMAgentAlert(t *testing.T) {
 	p4m.vmAlertUsername = "customer"
 	p4m.vmAlertPassword = "secret"
 	p4m.serverID = "edge-1"
+	counts := &oomUserCommandCounts{Total: 7, ByState: map[string]int{"R": 2, "I": 3, "B": 1, "T": 1}, Idle: 3}
 	p4m.sendOOMVMAgentAlert("candidate", []KillAction{{
 		Pid: 1111, User: "alice", Cmd: "sync", RSSBytes: 2 * 1024 * 1024 * 1024,
 		MemPercentage: 51.2, ReasonType: "cmd_max_percentage", ThresholdValue: "50%",
+	}, {
+		Pid: 2222, User: "bob", Cmd: "IDLE", RSSBytes: 100,
+		ReasonType: "user_cumulative_max_percentage", ThresholdValue: "60%", UserCommands: counts,
+	}, {
+		Pid: 3333, User: "bob", Cmd: "IDLE", RSSBytes: 200,
+		ReasonType: "user_cumulative_max_percentage", ThresholdValue: "60%", UserCommands: counts,
 	}})
 
 	assert.Equal(t, "oom_kill_candidate", receivedAlert["event"])
 	assert.Equal(t, "customer", receivedAlert["customer"])
 	assert.Equal(t, "edge-1", receivedAlert["serverid"])
-	if assert.Len(t, receivedAlert["candidates"], 1) {
+	if assert.Len(t, receivedAlert["candidates"], 3) {
 		candidate := receivedAlert["candidates"].([]interface{})[0].(map[string]interface{})
 		assert.Equal(t, float64(1111), candidate["pid"])
 		assert.Equal(t, "alice", candidate["user"])
 		assert.Equal(t, "sync", candidate["command"])
+	}
+	if assert.Len(t, receivedAlert["candidate_groups"], 1) {
+		group := receivedAlert["candidate_groups"].([]interface{})[0].(map[string]interface{})
+		assert.Equal(t, "bob", group["user"])
+		assert.Equal(t, []interface{}{float64(2222), float64(3333)}, group["pids"])
+		assert.Equal(t, float64(2), group["process_count"])
+		assert.Equal(t, float64(300), group["rss_bytes"])
+		assert.Equal(t, "60%", group["threshold"])
+		userCommands := group["user_commands"].(map[string]interface{})
+		assert.Equal(t, float64(7), userCommands["total"])
+		assert.Equal(t, float64(3), userCommands["idle"])
+		assert.Equal(t, map[string]interface{}{"R": float64(2), "I": float64(3), "B": float64(1), "T": float64(1)}, userCommands["by_state"])
+	}
+}
+
+func TestOOMCumulativeSlackSummary(t *testing.T) {
+	cfg := config.Config{}
+	env := map[string]string{}
+	p4m := newP4MonitorMetrics(&cfg, &env, tlogger)
+	counts := &oomUserCommandCounts{Total: 7, ByState: map[string]int{"T": 1, "R": 2, "I": 3, "B": 1}, Idle: 3}
+	actions := []KillAction{
+		{Pid: 11, User: "alice", Cmd: "IDLE", RSSBytes: 1024, ReasonType: "user_cumulative_max_percentage", ThresholdValue: "60%", UserCommands: counts},
+		{Pid: 22, User: "bob", Cmd: "sync", RSSBytes: 4096, ReasonType: "cmd_max_value", ThresholdValue: "2KiB"},
+		{Pid: 33, User: "alice", Cmd: "sync", RSSBytes: 2048, ReasonType: "user_cumulative_max_percentage", ThresholdValue: "60%", UserCommands: counts},
+		{Pid: 44, User: "carol", Cmd: "IDLE", RSSBytes: 1024, ReasonType: "user_cumulative_max_percentage", ThresholdValue: "70%"},
+		{Pid: 55, User: "alice", Cmd: "IDLE", RSSBytes: 1024, ReasonType: "user_cumulative_max_value", ThresholdValue: "2KiB", UserCommands: counts},
+	}
+	for _, kind := range []string{"candidate", "actual"} {
+		t.Run(kind, func(t *testing.T) {
+			msg := p4m.buildOOMSlackMessage(kind, actions)
+			assert.Contains(t, msg, "5 candidates detected.")
+			assert.Contains(t, msg, "user=alice processes=2 PIDs=11,33 candidate_rss=3.00 KB threshold=60% reason=user_cumulative_max_percentage; user_commands=7 states=(B=1, I=3, R=2, T=1) IDLE=3")
+			assert.Contains(t, msg, "PID 22 user=bob cmd=sync")
+			assert.Contains(t, msg, "user=carol processes=1 PIDs=44")
+			assert.Contains(t, msg, "user=alice processes=1 PIDs=55 candidate_rss=1.00 KB threshold=2KiB reason=user_cumulative_max_value")
+			assert.Equal(t, 5, len(strings.Split(msg, "\n")), "one header, one individual, and three grouped lines")
+		})
+	}
+}
+
+func TestOOMCandidateUserCommandCounts(t *testing.T) {
+	processes := []MonitorProcess{
+		{Pid: 1, State: "I", User: "alice", Cmd: "IDLE", TimeSeconds: 50},
+		{Pid: 2, State: "I", User: "alice", Cmd: "IDLE", TimeSeconds: 40},
+		{Pid: 3, State: "R", User: "alice", Cmd: "sync", TimeSeconds: 30},
+		{Pid: 4, State: "R", User: "alice", Cmd: "edit", TimeSeconds: 20},
+		{Pid: 5, State: "B", User: "alice", Cmd: "sync"},
+		{Pid: 6, State: "T", User: "alice", Cmd: "sync"},
+		{Pid: 7, State: "R", User: "bob", Cmd: "sync"},
+	}
+	limits := &config.MemLimits{
+		Enabled: true, ReCandidateCmds: regexp.MustCompile("^(IDLE|sync)$"),
+		Groups: []config.MemLimitGroup{{ReUsers: regexp.MustCompile(".*"), UserCumulativeMaxPercentageInt: 20}},
+	}
+	reader := &FakeMemReader{TotalMemory: 1000, RSSByPid: map[int]int64{1: 100, 2: 100, 3: 100, 4: 100, 6: 50, 7: 100}}
+	eval, err := evaluateMemLimits(processes, limits, reader, tlogger)
+	assert.NoError(t, err)
+	if !assert.Len(t, eval.KillCandidates, 2) {
+		return
+	}
+	for _, action := range eval.KillCandidates {
+		assert.Equal(t, "alice", action.User)
+		assert.Equal(t, &oomUserCommandCounts{
+			Total: 6, ByState: map[string]int{"I": 2, "R": 2, "B": 1, "T": 1}, Idle: 2,
+		}, action.UserCommands, "counts include non-candidates, excluded states and failed RSS reads, but not other users")
 	}
 }
 
@@ -253,6 +428,125 @@ func TestVMAgentAlertURLUsesDataPushGatewayPort(t *testing.T) {
 	assert.Equal(t,
 		"https://monitor.example.com:9092/alerts/",
 		strings.Replace("https://monitor.example.com:9093", ":9093", ":9092", 1)+"/alerts/")
+}
+
+func TestOOMNotificationCooldown(t *testing.T) {
+	for _, route := range []string{"slack", "vmagent"} {
+		t.Run(route, func(t *testing.T) {
+			var requests int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				atomic.AddInt32(&requests, 1)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+			cfg := config.Config{Notifications: config.NotificationConfig{
+				CooldownSeconds: 900,
+				Slack:           config.SlackConfig{Enabled: true, WebhookURL: server.URL},
+			}}
+			env := map[string]string{}
+			p4m := newP4MonitorMetrics(&cfg, &env, tlogger)
+			p4m.vmAlertURL, p4m.vmAlertUsername, p4m.vmAlertPassword = server.URL, "customer", "secret"
+			send := p4m.sendOOMSlackNotification
+			otherRoute := p4m.sendOOMVMAgentAlert
+			if route == "vmagent" {
+				send, otherRoute = otherRoute, send
+			}
+			actions := []KillAction{{Pid: 1111, User: "alice", MemPercentage: 61}}
+			send("candidate", nil)
+			assert.Equal(t, int32(0), atomic.LoadInt32(&requests))
+			send("candidate", actions)
+			assert.Equal(t, int32(1), atomic.LoadInt32(&requests))
+			last := p4m.oomNotificationTimes[route+"/candidate"]
+			assert.True(t, p4m.oomNotificationCoolingDown(route, "candidate", last.Add(900*time.Second-time.Nanosecond)))
+			assert.False(t, p4m.oomNotificationCoolingDown(route, "candidate", last.Add(900*time.Second)))
+			actions[0] = KillAction{Pid: 2222, User: "bob", MemPercentage: 75}
+			send("candidate", actions)
+			assert.Equal(t, int32(1), atomic.LoadInt32(&requests), "changed candidates must not bypass cooldown")
+			send("actual", actions)
+			send("actual", actions)
+			assert.Equal(t, int32(2), atomic.LoadInt32(&requests), "actual kills have their own cooldown")
+			otherRoute("candidate", actions)
+			assert.Equal(t, int32(3), atomic.LoadInt32(&requests), "routes have independent cooldowns")
+
+			// A custom 15-minute cooldown must still suppress after five minutes.
+			p4m.oomNotificationTimes[route+"/candidate"] = time.Now().Add(-6 * time.Minute)
+			send("candidate", actions)
+			assert.Equal(t, int32(3), atomic.LoadInt32(&requests))
+			p4m.oomNotificationTimes[route+"/candidate"] = time.Now().Add(-15 * time.Minute)
+			send("candidate", actions)
+			assert.Equal(t, int32(4), atomic.LoadInt32(&requests), "send again after cooldown")
+
+			cfg.Notifications.CooldownSeconds = 0
+			send("candidate", actions)
+			send("candidate", actions)
+			assert.Equal(t, int32(6), atomic.LoadInt32(&requests), "zero disables cooldown")
+		})
+	}
+}
+
+func TestOOMNotificationFailureDoesNotStartCooldown(t *testing.T) {
+	for _, route := range []string{"slack", "vmagent"} {
+		t.Run(route, func(t *testing.T) {
+			var requests int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if atomic.AddInt32(&requests, 1) == 1 {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+			cfg := config.Config{Notifications: config.NotificationConfig{
+				CooldownSeconds: 300,
+				Slack:           config.SlackConfig{Enabled: true, WebhookURL: server.URL},
+			}}
+			env := map[string]string{}
+			p4m := newP4MonitorMetrics(&cfg, &env, tlogger)
+			p4m.vmAlertURL, p4m.vmAlertUsername, p4m.vmAlertPassword = server.URL, "customer", "secret"
+			send := p4m.sendOOMSlackNotification
+			if route == "vmagent" {
+				send = p4m.sendOOMVMAgentAlert
+			}
+			actions := []KillAction{{Pid: 1111}}
+			send("candidate", actions)
+			send("candidate", actions)
+			send("candidate", actions)
+			assert.Equal(t, int32(2), atomic.LoadInt32(&requests), "retry after failure, suppress after success")
+		})
+	}
+}
+
+type oomSlackTestTransport func(*http.Request) (*http.Response, error)
+
+func (f oomSlackTestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestOOMSlackBotCooldownRequiresSuccessfulAPIResponse(t *testing.T) {
+	transport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	requests := 0
+	responses := []string{`{"ok":false,"error":"ratelimited"}`, `invalid JSON`, `{"ok":true}`}
+	http.DefaultTransport = oomSlackTestTransport(func(req *http.Request) (*http.Response, error) {
+		assert.Equal(t, "https://slack.com/api/chat.postMessage", req.URL.String())
+		body := responses[requests]
+		requests++
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Header:     make(http.Header),
+		}, nil
+	})
+	cfg := config.Config{Notifications: config.NotificationConfig{
+		CooldownSeconds: 300,
+		Slack:           config.SlackConfig{Enabled: true, Mode: "bot", BotToken: "test-token", ChannelID: "test-channel"},
+	}}
+	env := map[string]string{}
+	p4m := newP4MonitorMetrics(&cfg, &env, tlogger)
+	for i := 0; i < 4; i++ {
+		p4m.sendOOMSlackNotification("candidate", []KillAction{{Pid: 1111}})
+	}
+	assert.Equal(t, 3, requests, "API errors must not start a cooldown; success must")
 }
 
 func TestP4MetricsLicense(t *testing.T) {
@@ -656,18 +950,17 @@ func TestP4MonitorParsing(t *testing.T) {
 	env := map[string]string{}
 	p4m := newP4MonitorMetrics(&cfg, &env, tlogger)
 
-	monitorLines := `662053 I swarm      00:03:41 IDLE none
-21104 R fred 01:03:41 sync
-16578 I svc_p4d_edge_CL1 00:04:26 IDLE none
-16647 I svc_p4d_fs_brk 00:04:26 IDLE none
-21104 I svc_p4d_fs_brk 00:04:40 IDLE none
- 5505 I svc_p4d_edge_CL1 00:04:49 IDLE none
-170076 I svc_p4d_ha_chi 01:15:07 IDLE none
- 2303 B svc_master-1666 270:49:23 ldapsync -g -i 1800
- 2304 B svc_master-1666 270:49:23 admin resource-monitor
-`
+	monitorLines := `662053|swarm|I|swarm|00:03:41|IDLE
+21104|p4|R|fred|01:03:41|sync
+16578|p4d|I|svc_p4d_edge_CL1|00:04:26|IDLE
+16647|p4d|I|svc_p4d_fs_brk|00:04:26|IDLE
+21104|p4d|I|svc_p4d_fs_brk|00:04:40|IDLE
+5505|p4d|I|svc_p4d_edge_CL1|00:04:49|IDLE
+170076|p4d|I|svc_p4d_ha_chi|01:15:07|IDLE
+2303|p4d|B|svc_master-1666|270:49:23|ldapsync
+2304|p4d|B|svc_master-1666|270:49:23|admin`
 	lines := strings.Split(monitorLines, "\n")
-	assert.Equal(t, 3821, p4m.getMaxNonSvcCmdTime(lines))
+	assert.Equal(t, 3821, p4m.parseMonitorShow(lines).maxNonSvcTime)
 }
 
 func TestJournalLineParsing(t *testing.T) {
@@ -1074,9 +1367,9 @@ func TestParseMonitorShow(t *testing.T) {
 		{
 			name: "basic parsing",
 			monitorOutput: []string{
-				"12345 R alice 00:00:05 sync",
-				"12346 R bob 00:00:10 edit",
-				"12347 I charlie 00:00:15 IDLE none",
+				"12345|test-program|R|alice|00:00:05|sync",
+				"12346|test-program|R|bob|00:00:10|edit",
+				"12347|test-program|I|charlie|00:00:15|IDLE",
 			},
 			expectedCmds: map[string]int{
 				"sync": 1,
@@ -1100,10 +1393,10 @@ func TestParseMonitorShow(t *testing.T) {
 		{
 			name: "with monitor groups",
 			monitorOutput: []string{
-				"12345 R alice 00:00:05 sync",
-				"12346 R bob 00:00:10 transmit",
-				"12347 I charlie 00:00:15 IDLE none",
-				"12348 R dave 00:00:20 unshelve",
+				"12345|test-program|R|alice|00:00:05|sync",
+				"12346|test-program|R|bob|00:00:10|transmit",
+				"12347|test-program|I|charlie|00:00:15|IDLE",
+				"12348|test-program|R|dave|00:00:20|unshelve",
 			},
 			monitorGroups: []config.MonitorGroup{
 				{Commands: "sync|transmit", Label: "sync_transmit"},
@@ -1142,9 +1435,9 @@ func TestParseMonitorShow(t *testing.T) {
 		{
 			name: "with monitor ignore",
 			monitorOutput: []string{
-				"12345 R alice 00:00:05 sync",
-				"12346 R svc 00:10:00 ldapsync",
-				"12347 I charlie 00:00:15 IDLE none",
+				"12345|test-program|R|alice|00:00:05|sync",
+				"12346|test-program|R|svc|00:10:00|ldapsync",
+				"12347|test-program|I|charlie|00:00:15|IDLE",
 			},
 			monitorIgnore: "ldapsync",
 			monitorGroups: []config.MonitorGroup{
@@ -1189,10 +1482,10 @@ func TestParseMonitorShow(t *testing.T) {
 		{
 			name: "malformed lines ignored",
 			monitorOutput: []string{
-				"12345 R alice 00:00:05 sync",
+				"12345|test-program|R|alice|00:00:05|sync",
 				"incomplete line",
 				"12346 R bob",
-				"12347 R charlie 00:00:10 edit",
+				"12347|test-program|R|charlie|00:00:10|edit",
 			},
 			expectedCmds: map[string]int{
 				"sync": 1,
@@ -1213,11 +1506,11 @@ func TestParseMonitorShow(t *testing.T) {
 		{
 			name: "state filtering - only R processes grouped",
 			monitorOutput: []string{
-				"12345 R alice 00:00:05 sync",
-				"12346 B bob 00:00:10 sync",          // Background - not counted
-				"12347 I charlie 00:00:15 IDLE none", // Idle - not counted
-				"12348 R dave 00:00:20 edit",
-				"12349 B eve 00:00:25 edit", // Background - not counted
+				"12345|test-program|R|alice|00:00:05|sync",
+				"12346|test-program|B|bob|00:00:10|sync",     // Background - not counted
+				"12347|test-program|I|charlie|00:00:15|IDLE", // Idle - not counted
+				"12348|test-program|R|dave|00:00:20|edit",
+				"12349|test-program|B|eve|00:00:25|edit", // Background - not counted
 			},
 			monitorGroups: []config.MonitorGroup{
 				{Commands: "sync", Label: "sync_group"},
@@ -1257,15 +1550,15 @@ func TestParseMonitorShow(t *testing.T) {
 		{
 			name: "larger output with various states and groups",
 			monitorOutput: []string{
-				"208188 R p4sdp      00:00:00 monitor show -al",
-				"208182 R ecagent    00:00:01 client -d cmdr-sources-186564700-99226",
-				"1152895 R svc_p4d_ha_chi 00:00:01 rmt-Journal",
-				"208137 R qtdev      00:00:03 transmit -t208015 -b8 -s524288",
-				"208015 R qtdev      00:00:04 sync -f -q //...",
-				"208026 R qtdev      00:00:04 transmit -t208015 -b8 -s524288",
-				"208029 R qtdev      00:00:04 transmit -t208015 -b8 -s524288",
-				"208030 R qtdev      00:00:04 transmit -t208015 -b8 -s524288",
-				"4055366 R fred      100:47:20 dm-SubmitChange",
+				"208188|test-program|R|p4sdp|00:00:00|monitor",
+				"208182|test-program|R|ecagent|00:00:01|client",
+				"1152895|test-program|R|svc_p4d_ha_chi|00:00:01|rmt-Journal",
+				"208137|test-program|R|qtdev|00:00:03|transmit",
+				"208015|test-program|R|qtdev|00:00:04|sync",
+				"208026|test-program|R|qtdev|00:00:04|transmit",
+				"208029|test-program|R|qtdev|00:00:04|transmit",
+				"208030|test-program|R|qtdev|00:00:04|transmit",
+				"4055366|test-program|R|fred|100:47:20|dm-SubmitChange",
 			},
 			monitorGroups: []config.MonitorGroup{
 				{Commands: "^rmt.*", Label: "rmt_group"},
@@ -1355,6 +1648,77 @@ func TestParseMonitorShow(t *testing.T) {
 
 			// Verify max time
 			assert.Equal(t, tc.expectedMaxTime, result.maxNonSvcTime, "maxNonSvcTime mismatch")
+		})
+	}
+}
+
+func TestFormattedMonitorParsing(t *testing.T) {
+	cfg := config.Config{}
+	env := map[string]string{}
+	p4m := newP4MonitorMetrics(&cfg, &env, tlogger)
+	result := p4m.parseMonitorShow([]string{
+		" 853466 | jenkins.p4-plugin/1.15.1/Linux (brokered) | R | jteam  | 00:00:25 | sync ",
+		"853543|jenkins.p4-plugin/1.15.1/Linux|R|jteam|00:00:24|transmit",
+		"853714|P4 Code Review/2026.4 (brokered)|I|swarm |00:00:15|IDLE",
+		"1813162|p4d/2026.2|R|svc_p4d_ha_chi|270:49:23|rmt-Journal",
+		"1913405|P4-MCP-Server [PY3.12.0/P4PY2026.1/API2026.1/2972966]/0.0.0 (brokered)|I|pvincent |64:38:36|IDLE",
+		"3705204||T|user|02:02:27|IDLE",
+		"bad|prog|R|alice|00:00:01|sync",
+		"1|prog|R|alice|00:00:01|sync|extra",
+	})
+	assert.Equal(t, map[string]int{
+		"jenkins.p4-plugin/1.15.1/Linux": 2,
+		"P4 Code Review/2026.4":          1,
+		"p4d/2026.2":                     1,
+		"P4-MCP-Server [PY3.12.0/P4PY2026.1/API2026.1/2972966]/0.0.0": 1,
+		"": 1,
+	}, result.progCounts)
+	assert.Equal(t, MonitorProcess{Pid: 853466, Prog: "jenkins.p4-plugin/1.15.1/Linux", State: "R", User: "jteam", TimeSeconds: 25, Cmd: "sync"}, result.processes[0])
+	assert.Equal(t, 64*3600+38*60+36, result.maxNonSvcTime)
+	assert.Equal(t, map[string]int{"R": 3, "I": 2, "T": 1}, result.stateCounts)
+}
+
+func TestMonitorCommandHelper(t *testing.T) {
+	index := -1
+	for i, arg := range os.Args {
+		if arg == "--" {
+			index = i
+			break
+		}
+	}
+	if index == -1 {
+		return
+	}
+	want := []string{"-F", "%id%|%prog%|%runstate%|%user%|%elapsed%|%function%", "monitor", "show", "-ale"}
+	if !reflect.DeepEqual(os.Args[index+1:], want) {
+		fmt.Fprintf(os.Stderr, "unexpected monitor arguments: %q\n", os.Args[index+1:])
+		os.Exit(2)
+	}
+	fmt.Println(`1|client "test"\path (brokered)|R|alice |00:00:05|sync`)
+	fmt.Println(`2|client "test"\path|I|alice |00:00:10|IDLE`)
+	fmt.Println(`3||T|bob|00:00:12|edit`)
+	os.Exit(0)
+}
+
+func TestMonitorProcessProgramMetric(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			cfg := config.Config{CmdsByProg: enabled, CmdsByUser: true, MetricsRoot: t.TempDir()}
+			env := map[string]string{}
+			p4m := newP4MonitorMetrics(&cfg, &env, tlogger)
+			p4m.p4Cmd = fmt.Sprintf("%q -test.run=^TestMonitorCommandHelper$ --", os.Args[0])
+			p4m.dryrun = true
+			p4m.monitorProcesses()
+			output := p4m.getCumulativeMetrics()
+			assert.Contains(t, output, `p4_monitor_by_cmd{cmd="sync"} 1`)
+			assert.Contains(t, output, `p4_monitor_by_user{user="alice"} 2`)
+			assert.Contains(t, output, `p4_monitor_max_cmd_time{} 12`)
+			if enabled {
+				assert.Contains(t, output, `p4_monitor_by_prog{prog="client \"test\"\\path"} 2`)
+				assert.Contains(t, output, `p4_monitor_by_prog{prog=""} 1`)
+			} else {
+				assert.NotContains(t, output, "p4_monitor_by_prog")
+			}
 		})
 	}
 }
@@ -1734,9 +2098,9 @@ func TestMonitorProcessesMemLimitsIntegration(t *testing.T) {
 
 	// Simulate monitor show output with parsed processes
 	monitorOutput := []string{
-		"1000 R alice 00:00:05 sync",
-		"1001 R bob 00:00:10 edit",
-		"1002 B carol 00:00:20 fstat",
+		"1000|test-program|R|alice|00:00:05|sync",
+		"1001|test-program|R|bob|00:00:10|edit",
+		"1002|test-program|B|carol|00:00:20|fstat",
 	}
 
 	// Parse monitor output
@@ -1816,8 +2180,8 @@ func TestMonitorProcessesMemLimitsWithKillCandidates(t *testing.T) {
 
 	// Simulate monitor show output
 	monitorOutput := []string{
-		"1000 R alice 00:00:05 sync",
-		"1001 R bob 00:00:10 edit",
+		"1000|test-program|R|alice|00:00:05|sync",
+		"1001|test-program|R|bob|00:00:10|edit",
 	}
 
 	// Parse and evaluate
@@ -2003,8 +2367,8 @@ func TestMemLimitsIntegrationWithEnforcement(t *testing.T) {
 
 	// Simulate monitor output with high memory usage
 	monitorOutput := []string{
-		"1000 R alice 00:00:05 sync",
-		"1001 R bob 00:00:10 edit",
+		"1000|test-program|R|alice|00:00:05|sync",
+		"1001|test-program|R|bob|00:00:10|edit",
 	}
 
 	// Parse monitor output

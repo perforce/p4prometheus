@@ -25,7 +25,7 @@ vmagent_config_dir="/var/vmagent"
 local_tarballs_dir=""
 
 VER_NODE_EXPORTER="1.12.1"
-VER_P4PROMETHEUS="0.11.5"
+VER_P4PROMETHEUS="0.12.0"
 VER_VICTORIA_METRICS="1.153.0"
 
 # Default to amd but allow arm architecture
@@ -300,6 +300,18 @@ server_id_path:
 output_cmds_by_user: true
 
 # ----------------------
+# Optional cumulative command cost metrics. Both default to false.
+# Per-user metrics add one series per user.
+output_cmd_cost_by_cmd: false
+output_cmd_cost_by_user: false
+
+# ----------------------
+# Optional rate-limit and MaxCost error breakdowns.
+# Per-command defaults to true; per-user defaults to false and may create many series.
+output_rate_limit_errors_by_cmd: true
+output_rate_limit_errors_by_user: false
+
+# ----------------------
 # case_sensitive_server: true/false - if output_cmds_by_user=true then if this value is set to false
 # all userids will be written in lowercase - otherwise as they occur in the log file
 # If not present, this value will default to true on Windows and false otherwise.
@@ -520,6 +532,13 @@ Config files:
 
 Metrics directory: ${metrics_root}
 $(if [[ $UseSDP -eq 1 ]]; then echo "Metrics symlink:   ${metrics_link}"; fi)
+
+Review license_updates in ${p4metrics_config_file}:
+  Newly added settings allow expired statistics refresh at 01:00 in the host timezone.
+  Fresh statistics or an active calculateStats still permit daytime license polling.
+  Existing license_updates settings are preserved.
+  Choose an off-hours time allowing the server statistics scan to finish.
+  After editing, apply with: sudo systemctl restart p4metrics
 
 $(if [[ $UseSDP -eq 1 ]]; then
 echo "HMS note: hostname-specific config files are supported.
