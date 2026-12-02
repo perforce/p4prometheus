@@ -319,9 +319,23 @@ install_grafana () {
         msg "Grafana already installed"
     fi
 
-    if [[ $isubuntu -eq 1 ]]; then
+    if [[ -n "$local_tarballs_dir" ]]; then
+        # Air-gap mode: do not add Grafana's package repo or GPG key (both need the
+        # internet). Install from the repos already configured on this host, which
+        # the customer must point at a local mirror that carries the grafana package.
+        if check_service_exists grafana-server; then
+            msg "Air-gap mode: Grafana already installed, skipping package install"
+        else
+            msg "Air-gap mode: installing grafana from the OS repositories configured on this host"
+            if [[ $isubuntu -eq 1 ]]; then
+                DEBIAN_FRONTEND=noninteractive apt-get install -y grafana || bail "Air-gap mode: could not install the grafana package from the configured apt repositories. Make it available from a local mirror (see the air-gap section of doc/P4Prometheus_Installation.adoc) or install it yourself and re-run."
+            else
+                yum install -y grafana || bail "Air-gap mode: could not install the grafana package from the configured yum/dnf repositories. Make it available from a local mirror (see the air-gap section of doc/P4Prometheus_Installation.adoc) or install it yourself and re-run."
+            fi
+        fi
+    elif [[ $isubuntu -eq 1 ]]; then
         # Modern approach for Ubuntu/Debian - no deprecated apt-key
-        apt-get install -y apt-transport-https software-properties-common wget gnupg
+        DEBIAN_FRONTEND=noninteractive apt-get install -y apt-transport-https software-properties-common wget gnupg
 
         # Add GPG key the modern way
         wget -q -O - https://packages.grafana.com/gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/grafana-archive-keyring.gpg > /dev/null
@@ -330,7 +344,7 @@ install_grafana () {
         echo "deb [signed-by=/usr/share/keyrings/grafana-archive-keyring.gpg] https://packages.grafana.com/oss/deb stable main" | sudo tee /etc/apt/sources.list.d/grafana.list
 
         apt-get update
-        apt-get install -y grafana
+        DEBIAN_FRONTEND=noninteractive apt-get install -y grafana
 
     else    # Assume CentOS
 
@@ -416,11 +430,23 @@ EOF
 
     local ids=(12278 15509 405 1860)
     local id=""
+    local imported=0
     for id in "${ids[@]}"; do
         local dash_url="https://grafana.com/api/dashboards/${id}/revisions/latest/download"
         local dash_file="${dash_json_dir}/${id}.json"
-        if curl -fsSL "$dash_url" -o "$dash_file"; then
+        if [[ -n "$local_tarballs_dir" ]]; then
+            # Air-gap mode: dashboards come from <local-tarballs-dir>/dashboards/<id>.json
+            local local_dash="${local_tarballs_dir}/dashboards/${id}.json"
+            if [[ -f "$local_dash" ]]; then
+                cp "$local_dash" "$dash_file"
+                msg "  Using local dashboard ${id}"
+                imported=$((imported + 1))
+            else
+                msg "  Warning: dashboard ${id} not found at ${local_dash}; skipping"
+            fi
+        elif curl -fsSL "$dash_url" -o "$dash_file"; then
             msg "  Downloaded dashboard ${id}"
+            imported=$((imported + 1))
         else
             msg "  Warning: failed to download dashboard ${id} from ${dash_url}"
             rm -f "$dash_file"
@@ -435,7 +461,7 @@ EOF
     systemctl restart grafana-server
     systemctl status grafana-server --no-pager
 
-    msg "Grafana provisioning complete: datasource 'Victoria Metrics' and dashboards imported."
+    msg "Grafana provisioning complete: datasource 'Victoria Metrics' and ${imported} of ${#ids[@]} dashboards imported."
 }
 
 install_alertmanager () {
@@ -461,9 +487,16 @@ install_alertmanager () {
 
     local perforce_alert_tmpl_file="/etc/alertmanager/templates/perforce.tmpl"
     local perforce_alert_tmpl_url="https://raw.githubusercontent.com/perforce/p4prometheus/master/examples/alertmanager/templates/perforce.tmpl"
-    msg "Downloading default Alertmanager template to ${perforce_alert_tmpl_file}"
-    if ! wget -q -O "$perforce_alert_tmpl_file" "$perforce_alert_tmpl_url"; then
-        bail "Failed to download Alertmanager template from $perforce_alert_tmpl_url"
+    if [[ -n "$local_tarballs_dir" ]]; then
+        local local_tmpl="${local_tarballs_dir}/perforce.tmpl"
+        [[ -f "$local_tmpl" ]] || bail "Air-gap mode: expected Alertmanager template not found: $local_tmpl"
+        msg "Using local Alertmanager template: $local_tmpl"
+        cp "$local_tmpl" "$perforce_alert_tmpl_file"
+    else
+        msg "Downloading default Alertmanager template to ${perforce_alert_tmpl_file}"
+        if ! wget -q -O "$perforce_alert_tmpl_file" "$perforce_alert_tmpl_url"; then
+            bail "Failed to download Alertmanager template from $perforce_alert_tmpl_url"
+        fi
     fi
     chown "$userid:$userid" "$perforce_alert_tmpl_file"
     chmod 644 "$perforce_alert_tmpl_file"

@@ -467,6 +467,7 @@ EOF
 
 update_grafana() {
     msg "Updating Grafana..."
+    [[ -n "$local_tarballs_dir" ]] && msg "  Air-gap mode: upgrading Grafana from the package repositories configured on this host"
     if ! check_service_exists grafana-server; then
         msg "  Grafana service not found - skipping (run install_prom_graf.sh first)"
         return
@@ -474,7 +475,7 @@ update_grafana() {
 
     if [[ $isubuntu -eq 0 ]]; then
         apt-get update -qq
-        apt-get install -y --only-upgrade grafana
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade grafana
     else
         yum update -y grafana
     fi
@@ -682,7 +683,9 @@ EOF
         msg "  Warning: Prometheus config validation failed; rules were updated but Prometheus was not reloaded"
         return 0
     fi
-    if ! systemctl reload prometheus; then
+    # The Prometheus unit has no ExecReload, so 'systemctl reload' always fails.
+    # Prometheus reloads its configuration and rules on SIGHUP.
+    if ! systemctl kill --signal=HUP prometheus; then
         msg "  Warning: Prometheus reload failed; check its service status and logs"
     fi
 }
