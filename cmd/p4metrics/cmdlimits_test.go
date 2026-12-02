@@ -45,6 +45,35 @@ func TestEvaluateCmdLimits(t *testing.T) {
 	assert.Len(t, evaluateCmdLimits(processes, limits, nil), 1)
 }
 
+func TestEvaluateCmdLimitsTerminatingProcesses(t *testing.T) {
+	limits := &config.CmdLimits{
+		Groups: []config.CmdLimitGroup{{ReUsers: regexp.MustCompile(".*"), UserMaxCmds: 2}},
+	}
+	processes := []MonitorProcess{
+		{Pid: 1, User: "alice", State: "T", Cmd: "sync", TimeSeconds: 100},
+		{Pid: 2, User: "alice", State: "R", Cmd: "sync", TimeSeconds: 50},
+		{Pid: 3, User: "alice", State: "I", Cmd: "IDLE", TimeSeconds: 10},
+	}
+	actions := evaluateCmdLimits(processes, limits, nil)
+	require.Len(t, actions, 1)
+	assert.Equal(t, 2, actions[0].PID, "already terminating processes are not selected")
+	assert.Equal(t, 3, actions[0].Count)
+
+	assert.Empty(t, evaluateCmdLimits(processes, limits, map[int]bool{1: true}),
+		"a successful termination earlier in this update is excluded")
+	assert.Empty(t, evaluateCmdLimits(processes, limits, map[int]bool{2: true}),
+		"a running process terminated earlier in this update is excluded")
+	actions = evaluateCmdLimits(processes, limits, nil)
+	require.Len(t, actions, 1, "terminating entries count again on the next update")
+	assert.Equal(t, 2, actions[0].PID)
+
+	limits.Groups[0].UserMaxCmds = 1
+	assert.Empty(t, evaluateCmdLimits([]MonitorProcess{
+		{Pid: 1, User: "alice", State: "T"},
+		{Pid: 4, User: "alice", State: "T"},
+	}, limits, nil), "do not reterminate already terminating entries")
+}
+
 func TestCmdLimitsEnforcementAndNotifications(t *testing.T) {
 	var alerts []map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

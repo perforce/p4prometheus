@@ -38,7 +38,7 @@ func evaluateCmdLimits(processes []MonitorProcess, limits *config.CmdLimits, ter
 	}
 	users := make(map[string][]MonitorProcess)
 	for _, proc := range processes {
-		if (proc.State == "R" || proc.State == "I") && !terminated[proc.Pid] {
+		if (proc.State == "R" || proc.State == "I" || proc.State == "T") && !terminated[proc.Pid] {
 			users[proc.User] = append(users[proc.User], proc)
 		}
 	}
@@ -68,6 +68,9 @@ func evaluateCmdLimits(processes []MonitorProcess, limits *config.CmdLimits, ter
 		})
 		remaining := len(procs) - group.UserMaxCmds
 		for _, proc := range procs {
+			if proc.State == "T" {
+				continue
+			}
 			if limits.ReCandidateCmds != nil && !limits.ReCandidateCmds.MatchString(proc.Cmd) {
 				continue
 			}

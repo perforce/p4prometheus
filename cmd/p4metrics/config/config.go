@@ -335,8 +335,8 @@ memlimits:
 # P4D 2026.2 or later also offers the group attribute MaxCommands.
 # THE ORDER OF THE GROUPS IS IMPORTANT - the first match wins, so more specific patterns should come first (e.g. service users should be first)
 # Zero means no limit.
-# Running and idle entries count, including commands outside candidate_cmds.
-# Only matching candidate_cmds can be terminated; blank matches all commands.
+# Running, idle and terminating entries count, including commands outside candidate_cmds.
+# Only running or idle entries matching candidate_cmds can be terminated; blank matches all commands.
 cmdlimits:
   enabled: true
   enforce_kills: false

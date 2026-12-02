@@ -184,8 +184,11 @@ cmdlimits:
 ```
 
 The first matching user group wins; zero or an omitted `user_max_cmds` means
-unlimited. Running (`R`) and idle (`I`) entries count; background and other
-states do not. All such commands count, but only those matching `candidate_cmds`
+unlimited. Running (`R`), idle (`I`), and terminating (`T`) entries count;
+background and other states do not. Terminating entries are counted on later
+updates while still present, but are not selected for termination again. This
+can cause additional commands to be selected before those entries disappear.
+All such commands count, but only running or idle entries matching `candidate_cmds`
 are eligible for termination (an empty filter matches all). When the count
 exceeds the limit, that user's longest-running eligible commands are selected
 and termination requested first, up to the number needed to reach the limit.
