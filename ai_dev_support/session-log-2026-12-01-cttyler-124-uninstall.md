@@ -1,0 +1,90 @@
+# Session log: cttyler-124 uninstall scripts and Ubuntu 24 air-gap test (2026-12-01)
+
+Issue #124, "Add an uninstall/reset script for P4Prometheus components". Earlier notes:
+`session-log-2026-10-16-cttyler-124.md` (scope), `github-issue-draft-124.md` (issue text).
+Branch: `cttyler-2026-12-issue124`. The older local branch `cttyler-2026-10-issue124`
+(one log commit, stacked on #122) was left untouched; its log commit was cherry-picked.
+NOT PUSHED: the user has not yet asked for #124 to be pushed.
+
+## Branch base decision
+Base: `origin/master` plus a merge of the #123 branch tip (`94702f4`), i.e. master + merge.
+- #124 has to reverse the installers as they now behave (air-gap paths, jq, state files), and the
+  Ubuntu air-gap fixes the user wanted in this branch touch #123 code.
+- Merge, not stacking, so nothing ever needs `rebase --onto` or a force-push, whichever way #123
+  is merged. When #123 merges, `git merge master` here.
+- Cost: until #123 merges, a PR for this branch would show the #123 commits too. Open the #124
+  PR after #123 merges, or say so in its description.
+
+## Design (decisions to review; the issue asked for these to be settled)
+- Two scripts, named like the installers: `uninstall_prom_graf.sh` (monitoring server) and
+  `uninstall_p4prom.sh` (Helix Core server). A calm name was chosen over a DANGER_CLEAN style
+  one; the safety behavior is the same: typed `REMOVE` confirmation or `--yes` (refuses with no
+  terminal), `--dry-run`, and a plan pass that prints exactly what will go before anything does.
+- Default keeps what holds choices or data: configuration and secrets (`--remove-config`),
+  collected data (`--remove-data`), and Grafana (`--remove-grafana`, monitoring server only);
+  `--purge` = config + data (not Grafana, which may be used for other things).
+- Always removed: systemd units, binaries and helper scripts, the metrics symlink, and the
+  updater state file (so a stale state file cannot misdirect `update_*.sh`).
+- Never removed: the data root itself (only the subdirectories the installer created; mount points
+  are skipped), OS users, packages such as jq, commented-out cron entries, SDP log rotation
+  changes, the AWS CLI. The scripts print this list.
+- Safety: `un_path_is_safe` refuses empty/relative/shallow paths and well-known system
+  directories; state files are parsed, never sourced; files downloaded by `check_for_updates.sh`
+  are removed only if its `.update_config` recorded them, and never from the directory the
+  script itself runs from. No network, no p4d connection.
+- Shared helpers (`un_*`) live in `p4prom_common.sh`; the uninstallers need that file alongside
+  them but do not download it.
+- `uninstall_p4prom.sh` added to `update_files.txt` so check_for_updates delivers it.
+- Not done (scope): an uninstaller for the proxy installer (`install_p4proxyprom.sh`).
+
+## Commits (after the base)
+helpers (`95bd20b`), `uninstall_p4prom.sh`, `uninstall_prom_graf.sh`, sandbox tests, docs
+("Uninstalling and Starting Over", script reference entries, `update_files.txt`, INSTALL.md,
+HTML regenerated, PDF not), then two fixes found by testing (below), and release notes draft
+`release_notes_draft_124.md`.
+
+## Testing and findings
+- Rocky 8 monitoring server (jump box): dry run; default uninstall (config, data and Grafana
+  kept, services/binaries/state gone); reinstall over the kept data (exit 0, 6 of 6 targets up,
+  4 of 4 dashboards, Prometheus data kept); `--purge --remove-grafana` (leftover scan found
+  nothing: no units, dirs, repo file or package); reinstall from nothing (same result).
+- Rocky 8 Helix Core server (bos-helix-02): `--purge`, leftover scan clean (p4d and broker
+  untouched; two `.out` files in the metrics dir are written by the host's legacy SDP monitor,
+  not by us), reinstall: 209 `p4_` metrics.
+- Ubuntu 24 Helix Core server (p4-05): default uninstall, then reinstall with `-m /p4metrics`:
+  313 `p4_` metrics.
+- Sandbox test `scripts/tests/test_uninstall.sh` (temp dirs, fake systemctl, skipped on hosts
+  with real units): passes on a clean Ubuntu host.
+- Finding 1 (fixed): on Debian/Ubuntu `apt-get remove grafana` leaves the package in state `rc`
+  with its unit file and conffiles; `--remove-grafana` now uses `apt-get purge`.
+- Finding 2 (fixed): on a host with both roles, uninstalling one role removed the shared
+  `node_exporter` and silently stopped `p4_*` metrics for the other. Each uninstaller now skips
+  `node_exporter` (and the monitoring one keeps `vmagent-prod` while `vmagent.service` exists) and
+  says so. Verified with dry runs on p4-04 (it was broken by the test and was restored with
+  `install_p4prom.sh 1`).
+
+## Ubuntu 24 air-gap, monitoring server: PASSED (the item left open for #123)
+Host: p4-04 (p4hms cannot be firewalled because the AI session needs its API; no other free
+Ubuntu host has the disk). Method: `uninstall_p4prom.sh` first (frees `node_exporter` and the
+port), a local apt mirror built on p4hms (the grafana 13.3.2 `.deb`; `apt-ftparchive packages`;
+`[trusted=yes] file:` source), stock apt sources moved aside, the `inet airgap` nft table with a
+40 minute revert timer; github, packages.grafana.com and raw.githubusercontent.com refused.
+`install_prom_graf.sh -target <5 hosts> -grafana-setup --local-tarballs-dir`: exit 0, zero
+Warning/Error/Failed lines, Grafana 13.3.2 installed from the local mirror (the deb is 402 MB;
+it depends only on adduser and systemd), `datasource 'Victoria Metrics' and 4 of 4 dashboards
+imported`, five services active, 6 of 6 targets up. Then reverted the firewall and apt sources,
+`uninstall_prom_graf.sh --purge --remove-grafana`, and reinstalled `install_p4prom.sh 1`
+(344 `p4_` metrics). With this, the air-gap path is now tested on Rocky 8 and Ubuntu 24 for both
+roles. The PR #129 description said the Ubuntu monitoring-server path was untested; it was
+corrected after this test.
+
+## State left behind
+- p4-04: running its Helix Core role again; staging copies deleted; `/root/airgap_test/`
+  (scripts and logs only) remains. p4-05 and bos-helix-02: `/root/uninst/` scratch dirs remain.
+- Jump box: monitoring stack reinstalled and running (online install, no firewall).
+- Gen7 p4hms: not touched by the uninstall tests; an hours-old stuck `apt-get update` there was
+  stopped through `apt-daily.service` and a fresh update run (the user had grown the root volume).
+
+## Next
+- Review and, if wanted, push `cttyler-2026-12-issue124`; open its PR after #123 merges.
+- Proxy uninstaller (needs a scope decision); #126 (`AGENTS.md`) is unblocked.

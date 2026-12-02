@@ -299,6 +299,8 @@ By default the scripts stop, disable and remove the systemd units, the binaries 
 
 Paths are read from the state file the installer wrote (`/etc/p4prometheus-monitoring/install.env`, or `p4prom_install.env` in the Helix Core server config directory). Pass `-d`, `-b`, `-m` or `-c` if the state file is missing and you used non-default locations.
 
+On a host that has both roles (see <<Combined-Role Hosts>>), each uninstaller leaves the shared `node_exporter` in place and says so; the second uninstaller you run removes it.
+
 Not undone: the OS users the installer created (`userdel` them if you want), packages such as `jq`, cron entries that `install_p4prom.sh` commented out, SDP log rotation changes, and the AWS CLI. The script prints this list when it finishes.
 
 Because the state file is removed, pass the same options (`-d`, `-b`, `-r`, `-target`, `-m`, `-c`) again when you reinstall, or you will get the defaults. With the default (keep) behavior the installer reuses the kept configuration and data.

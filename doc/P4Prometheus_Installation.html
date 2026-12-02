@@ -1274,6 +1274,9 @@ sudo ./uninstall_prom_graf.sh</code></pre>
 <p>Paths are read from the state file the installer wrote (<code>/etc/p4prometheus-monitoring/install.env</code>, or <code>p4prom_install.env</code> in the Helix Core server config directory). Pass <code>-d</code>, <code>-b</code>, <code>-m</code> or <code>-c</code> if the state file is missing and you used non-default locations.</p>
 </div>
 <div class="paragraph">
+<p>On a host that has both roles (see <a href="#_combined_role_hosts">Section 1.2, &#8220;Combined-Role Hosts&#8221;</a>), each uninstaller leaves the shared <code>node_exporter</code> in place and says so; the second uninstaller you run removes it.</p>
+</div>
+<div class="paragraph">
 <p>Not undone: the OS users the installer created (<code>userdel</code> them if you want), packages such as <code>jq</code>, cron entries that <code>install_p4prom.sh</code> commented out, SDP log rotation changes, and the AWS CLI. The script prints this list when it finishes.</p>
 </div>
 <div class="paragraph">
@@ -3014,7 +3017,7 @@ Checking perforce_rules.yml
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-12-01 23:22:39 -0500
+Last updated 2026-12-01 23:29:11 -0500
 </div>
 </div>
 </body>
