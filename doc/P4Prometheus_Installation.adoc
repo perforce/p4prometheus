@@ -229,6 +229,26 @@ Moves existing monitoring-server data to a different base directory without a fu
 include::../scripts/migrate_prom_graf_data.sh[tags=includeManual]
 ----
 
+==== uninstall_prom_graf.sh
+
+Removes what `install_prom_graf.sh` installed on a monitoring server. See <<uninstalling>>.
+
+[source]
+.Usage
+----
+include::../scripts/uninstall_prom_graf.sh[tags=includeManual]
+----
+
+==== uninstall_p4prom.sh
+
+Removes what `install_p4prom.sh` installed on a Helix Core server. See <<uninstalling>>.
+
+[source]
+.Usage
+----
+include::../scripts/uninstall_p4prom.sh[tags=includeManual]
+----
+
 === Upgrades
 
 In an SDP environment, run the update checker as the `perforce` user:
@@ -241,6 +261,47 @@ sudo ./update_p4prom.sh 1
 ----
 
 For very old installations where `update_p4prom.sh` was not downloaded, remove `.update_config` and rerun `check_for_updates.sh`. Alternatively, download link:../scripts/update_p4prom.sh[update_p4prom.sh] directly, review `-h`, and run it as `root`.
+
+[[uninstalling]]
+=== Uninstalling and Starting Over
+
+`uninstall_prom_graf.sh` (monitoring server) and `uninstall_p4prom.sh` (Helix Core server) reverse the matching installer, so a broken or half-finished install can go back to "nothing installed" and be installed again from scratch. They never download anything and never contact `p4d`, so they work on a damaged installation. `p4prom_common.sh` must be in the same directory as the script.
+
+Always preview first:
+
+[source,bash]
+----
+sudo ./uninstall_p4prom.sh --dry-run
+sudo ./uninstall_p4prom.sh
+sudo ./uninstall_prom_graf.sh --dry-run
+sudo ./uninstall_prom_graf.sh
+----
+
+Without `--yes` the script lists everything it will remove and waits for you to type `REMOVE`. With no terminal (cron, automation) it refuses to run unless you pass `--yes`.
+
+By default the scripts stop, disable and remove the systemd units, the binaries and helper scripts, and the updater state file, and they *keep* everything that holds your choices or data:
+
+[cols="2,3"]
+|===
+|Kept by default |Removed with
+
+|Configuration and secrets: `/etc/prometheus`, `/etc/alertmanager` and the provisioned Grafana data source and dashboards (monitoring server); `p4prometheus.yaml`, `p4metrics.yaml`, `p4monitor_locks.yaml` and the `.env` secrets files (Helix Core server)
+|`--remove-config`
+
+|Collected data: the `prometheus`, `victoria-metrics`, `alertmanager` and `pushgateway` directories under the `-d` data root (monitoring server); `*.prom` files in the metrics directory (Helix Core server)
+|`--remove-data`
+
+|Grafana itself: package, repository definition, `/etc/grafana`, `/var/lib/grafana`, `/var/log/grafana` (monitoring server only; Grafana may be used for more than P4Prometheus)
+|`--remove-grafana`
+|===
+
+`--purge` means `--remove-config --remove-data`; it does not remove Grafana. The data root itself (for example a dedicated volume) is never removed, and a directory that is a mount point is skipped.
+
+Paths are read from the state file the installer wrote (`/etc/p4prometheus-monitoring/install.env`, or `p4prom_install.env` in the Helix Core server config directory). Pass `-d`, `-b`, `-m` or `-c` if the state file is missing and you used non-default locations.
+
+Not undone: the OS users the installer created (`userdel` them if you want), packages such as `jq`, cron entries that `install_p4prom.sh` commented out, SDP log rotation changes, and the AWS CLI. The script prints this list when it finishes.
+
+Because the state file is removed, pass the same options (`-d`, `-b`, `-r`, `-target`, `-m`, `-c`) again when you reinstall, or you will get the defaults. With the default (keep) behavior the installer reuses the kept configuration and data.
 
 == Enterprise Options
 

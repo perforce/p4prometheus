@@ -468,9 +468,12 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <li><a href="#_install_node_sh">2.3.6. install_node.sh</a></li>
 <li><a href="#_install_lslocks_sh">2.3.7. install_lslocks.sh</a></li>
 <li><a href="#_migrate_prom_graf_data_sh">2.3.8. migrate_prom_graf_data.sh</a></li>
+<li><a href="#_uninstall_prom_graf_sh">2.3.9. uninstall_prom_graf.sh</a></li>
+<li><a href="#_uninstall_p4prom_sh">2.3.10. uninstall_p4prom.sh</a></li>
 </ul>
 </li>
 <li><a href="#_upgrades">2.4. Upgrades</a></li>
+<li><a href="#uninstalling">2.5. Uninstalling and Starting Over</a></li>
 </ul>
 </li>
 <li><a href="#_enterprise_options">3. Enterprise Options</a>
@@ -1079,6 +1082,126 @@ Examples:
 </div>
 </div>
 </div>
+<div class="sect3">
+<h4 id="_uninstall_prom_graf_sh">2.3.9. uninstall_prom_graf.sh</h4>
+<div class="paragraph">
+<p>Removes what <code>install_prom_graf.sh</code> installed on a monitoring server. See <a href="#uninstalling">Section 2.5, &#8220;Uninstalling and Starting Over&#8221;</a>.</p>
+</div>
+<div class="listingblock">
+<div class="title">Usage</div>
+<div class="content">
+<pre class="highlight"><code>    echo "USAGE for uninstall_prom_graf.sh:
+
+uninstall_prom_graf.sh [-d &lt;data_root&gt;] [-b &lt;bin_dir&gt;] [--remove-config] [--remove-data]
+        [--remove-grafana] [--purge] [--dry-run] [--yes]
+
+or
+
+uninstall_prom_graf.sh -h
+
+Removes what install_prom_graf.sh installed on this monitoring server:
+ - the prometheus, alertmanager, victoria-metrics and node_exporter systemd units
+   (and pushgateway and pint, if installed), stopped and disabled
+ - their binaries in the bin directory, including ytt
+ - the updater state file (/etc/p4prometheus-monitoring/install.env)
+
+Kept unless you ask otherwise:
+ - configuration: /etc/prometheus and /etc/alertmanager (targets, rules, alerting
+   configuration and notification secrets), and the dashboards and data source that
+   -grafana-setup provisioned into Grafana: --remove-config
+ - data: the prometheus, victoria-metrics, alertmanager and pushgateway directories under
+   the data root (collected metrics): --remove-data
+ - Grafana itself (the package, its configuration, database and plugins), which may be
+   used for more than P4Prometheus: --remove-grafana (stops Grafana, removes the package,
+   its repository definition, /etc/grafana, /var/lib/grafana and /var/log/grafana)
+ - --purge is --remove-config and --remove-data together; it does not remove Grafana.
+
+The data root itself (for example a dedicated volume) is never removed; only the
+subdirectories the installer created in it. A directory that is a mount point is skipped.
+
+Never removed: the OS users the installer created, and packages such as jq.
+
+Options:
+    -d &lt;data_root&gt;        Data root used at install time. Default: from the state file, else /var/lib.
+    -b &lt;bin_dir&gt;          Binary directory used at install time. Default: from the state file, else /usr/local/bin.
+    --remove-config       Also remove configuration, secrets and the provisioned Grafana dashboards/data source.
+    --remove-data         Also remove the collected metrics and alert state.
+    --remove-grafana      Also stop and remove Grafana, its repository, configuration and data.
+    --purge               Same as --remove-config --remove-data.
+    --dry-run             Show what would be removed and change nothing.
+    --yes                 Do not prompt for confirmation (needed when there is no terminal).
+    -h                    Display this message.
+
+Must be run as root or via sudo. Run with --dry-run first.
+
+Examples:
+./uninstall_prom_graf.sh --dry-run
+./uninstall_prom_graf.sh
+./uninstall_prom_graf.sh --purge --remove-grafana --yes
+./uninstall_prom_graf.sh -d /data -b /opt/monitoring/bin --dry-run
+
+"</code></pre>
+</div>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_uninstall_p4prom_sh">2.3.10. uninstall_p4prom.sh</h4>
+<div class="paragraph">
+<p>Removes what <code>install_p4prom.sh</code> installed on a Helix Core server. See <a href="#uninstalling">Section 2.5, &#8220;Uninstalling and Starting Over&#8221;</a>.</p>
+</div>
+<div class="listingblock">
+<div class="title">Usage</div>
+<div class="content">
+<pre class="highlight"><code>    echo "USAGE for uninstall_p4prom.sh:
+
+uninstall_p4prom.sh [-nosdp] [-c &lt;config_dir&gt;] [-b &lt;bin_dir&gt;] [-m &lt;metrics_root&gt;]
+        [--remove-config] [--remove-data] [--purge] [--dry-run] [--yes]
+
+or
+
+uninstall_p4prom.sh -h
+
+Removes what install_p4prom.sh installed on this Helix Core server:
+ - the node_exporter, p4prometheus, p4metrics and p4monitor_locks systemd units
+   (and vmagent, if it was installed with -push), stopped and disabled
+ - their binaries and the HMS wrapper scripts, monitor_locks.py, p4monitor_locks.sh,
+   check_for_updates.sh and the files it downloaded
+ - the metrics symlink (SDP) and the updater state file (p4prom_install.env)
+
+Kept unless you ask otherwise:
+ - configuration (p4prometheus.yaml, p4metrics.yaml, p4monitor_locks.yaml and the .env
+   files holding notification secrets): --remove-config
+ - collected metrics (*.prom files in the metrics directory): --remove-data
+ - --purge is --remove-config and --remove-data together.
+
+Never removed (listed at the end of the run if relevant): the OS users the installer
+created, packages such as jq, commented-out legacy cron entries, SDP log rotation
+changes, and the AWS CLI.
+
+Options:
+    -nosdp                Host does not use SDP (config in /etc/p4prometheus unless -c is given).
+    -c &lt;config_dir&gt;       Config directory. Default: /p4/common/site/config (SDP) or /etc/p4prometheus.
+    -b &lt;bin_dir&gt;          Binary directory used at install time. Default: from the state file, else /usr/local/bin.
+    -m &lt;metrics_root&gt;     Metrics directory used at install time. Default: from the state file, else /hxlogs/metrics.
+    --remove-config       Also remove the configuration and secrets files.
+    --remove-data         Also remove the collected metrics (*.prom files).
+    --purge               Same as --remove-config --remove-data.
+    --dry-run             Show what would be removed and change nothing.
+    --yes                 Do not prompt for confirmation (needed when there is no terminal).
+    -h                    Display this message.
+
+Must be run as root or via sudo. Run with --dry-run first.
+
+Examples:
+./uninstall_p4prom.sh --dry-run
+./uninstall_p4prom.sh
+./uninstall_p4prom.sh --purge --yes
+./uninstall_p4prom.sh -nosdp -c /p4/p4prometheus --dry-run
+
+"</code></pre>
+</div>
+</div>
+</div>
 </div>
 <div class="sect2">
 <h3 id="_upgrades">2.4. Upgrades</h3>
@@ -1094,6 +1217,67 @@ sudo ./update_p4prom.sh 1</code></pre>
 </div>
 <div class="paragraph">
 <p>For very old installations where <code>update_p4prom.sh</code> was not downloaded, remove <code>.update_config</code> and rerun <code>check_for_updates.sh</code>. Alternatively, download <a href="../scripts/update_p4prom.sh">update_p4prom.sh</a> directly, review <code>-h</code>, and run it as <code>root</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="uninstalling">2.5. Uninstalling and Starting Over</h3>
+<div class="paragraph">
+<p><code>uninstall_prom_graf.sh</code> (monitoring server) and <code>uninstall_p4prom.sh</code> (Helix Core server) reverse the matching installer, so a broken or half-finished install can go back to "nothing installed" and be installed again from scratch. They never download anything and never contact <code>p4d</code>, so they work on a damaged installation. <code>p4prom_common.sh</code> must be in the same directory as the script.</p>
+</div>
+<div class="paragraph">
+<p>Always preview first:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlight"><code class="language-bash" data-lang="bash">sudo ./uninstall_p4prom.sh --dry-run
+sudo ./uninstall_p4prom.sh
+sudo ./uninstall_prom_graf.sh --dry-run
+sudo ./uninstall_prom_graf.sh</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Without <code>--yes</code> the script lists everything it will remove and waits for you to type <code>REMOVE</code>. With no terminal (cron, automation) it refuses to run unless you pass <code>--yes</code>.</p>
+</div>
+<div class="paragraph">
+<p>By default the scripts stop, disable and remove the systemd units, the binaries and helper scripts, and the updater state file, and they <strong>keep</strong> everything that holds your choices or data:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Kept by default</th>
+<th class="tableblock halign-left valign-top">Removed with</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Configuration and secrets: <code>/etc/prometheus</code>, <code>/etc/alertmanager</code> and the provisioned Grafana data source and dashboards (monitoring server); <code>p4prometheus.yaml</code>, <code>p4metrics.yaml</code>, <code>p4monitor_locks.yaml</code> and the <code>.env</code> secrets files (Helix Core server)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--remove-config</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Collected data: the <code>prometheus</code>, <code>victoria-metrics</code>, <code>alertmanager</code> and <code>pushgateway</code> directories under the <code>-d</code> data root (monitoring server); <code>*.prom</code> files in the metrics directory (Helix Core server)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--remove-data</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Grafana itself: package, repository definition, <code>/etc/grafana</code>, <code>/var/lib/grafana</code>, <code>/var/log/grafana</code> (monitoring server only; Grafana may be used for more than P4Prometheus)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--remove-grafana</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><code>--purge</code> means <code>--remove-config --remove-data</code>; it does not remove Grafana. The data root itself (for example a dedicated volume) is never removed, and a directory that is a mount point is skipped.</p>
+</div>
+<div class="paragraph">
+<p>Paths are read from the state file the installer wrote (<code>/etc/p4prometheus-monitoring/install.env</code>, or <code>p4prom_install.env</code> in the Helix Core server config directory). Pass <code>-d</code>, <code>-b</code>, <code>-m</code> or <code>-c</code> if the state file is missing and you used non-default locations.</p>
+</div>
+<div class="paragraph">
+<p>Not undone: the OS users the installer created (<code>userdel</code> them if you want), packages such as <code>jq</code>, cron entries that <code>install_p4prom.sh</code> commented out, SDP log rotation changes, and the AWS CLI. The script prints this list when it finishes.</p>
+</div>
+<div class="paragraph">
+<p>Because the state file is removed, pass the same options (<code>-d</code>, <code>-b</code>, <code>-r</code>, <code>-target</code>, <code>-m</code>, <code>-c</code>) again when you reinstall, or you will get the defaults. With the default (keep) behavior the installer reuses the kept configuration and data.</p>
 </div>
 </div>
 </div>
@@ -2830,7 +3014,7 @@ Checking perforce_rules.yml
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-12-01 19:37:24 -0500
+Last updated 2026-12-01 23:22:39 -0500
 </div>
 </div>
 </body>
