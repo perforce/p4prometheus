@@ -161,9 +161,55 @@ after a four-hour scan finishes, a daily 01:00 call may trigger an expensive
 scan only every other night. Changing or disabling the schedule does not
 terminate a server-side scan already in progress.
 
+## Command Limits Configuration
+
+`cmdlimits` monitors per-user concurrent commands alongside memory limits.
+The sample and installer configurations enable monitoring but disable termination.
+If `cmdlimits` is omitted, monitoring is disabled.
+If you are using `p4d` 2026.2 or later then you have the option to manage this
+using group attribute `MaxCommands`.
+
+```yaml
+cmdlimits:
+  enabled: true
+  enforce_kills: false
+  candidate_cmds: "annotate|changes|changelists|describe|diff|diff2|filelog|files|fstat|grep|integrated|interchanges|istat|opened|print|sync|transmit|IDLE"
+  groups:
+    - description: "Service accounts"
+      users: "^svc_"
+      user_max_cmds: 0
+    - description: "Other users"
+      users: ".*"
+      user_max_cmds: 500
+```
+
+The first matching user group wins; zero or an omitted `user_max_cmds` means
+unlimited. Running (`R`) and idle (`I`) entries count; background and other
+states do not. All such commands count, but only those matching `candidate_cmds`
+are eligible for termination (an empty filter matches all). When the count
+exceeds the limit, that user's longest-running eligible commands are selected
+and termination requested first, up to the number needed to reach the limit.
+Equal elapsed times are ordered by PID. There may be too few eligible
+commands to reach it. Memory limits are evaluated first. A successful
+memory-limit termination request excludes that process from command-limit
+counts and candidates in the same update; a failed request or disabled memory
+enforcement does not. A successful request does not guarantee the process has
+already stopped. In `--dry.run` mode, simulated successful memory-limit
+terminations are also excluded from the command-limit evaluation.
+
+`p4_cmdlimit_kill_candidates` is a gauge of the current number selected;
+`p4_cmdlimit_kills_total` is a counter of successful termination requests
+(including dry runs, as with memory limits). Failed requests do not increment
+the counter, which resets when p4metrics restarts. Both metrics are emitted when
+`cmdlimits` is enabled. The shared `notifications` settings enable Slack and
+the configured vmagent gateway for candidate and actual-kill alerts, with
+independent cooldowns from memory alerts.
+
 ## Memory Limits Configuration
 
-Memory limit enforcement is configured via the `memlimits` section in p4metrics.yaml:
+Memory limit enforcement is configured via the `memlimits` section in p4metrics.yaml
+(note that recent `p4d` releases have a group attribute `MaxMemory` but that is only per command
+and not cumulative across commands):
 
 ```yaml
 memlimits:

@@ -560,6 +560,7 @@ Review license_updates in $p4metrics_config_file:
   Fresh statistics or an active calculateStats still permit daytime license polling.
   Existing license_updates settings are preserved.
   Choose an off-hours time allowing the server statistics scan to finish.
+  New cmdlimits settings are enabled by default (without kills); existing settings are preserved.
   HMS hostname-specific configs take priority and are not modified.
   After editing the active config, apply with: sudo systemctl restart p4metrics
 "

@@ -204,7 +204,26 @@ memlimits:
     user_cumulative_max_value:      
 
 # ----------------------
-# notifications: Optional outbound alerts for OOM kill candidates and actual kills.
+# cmdlimits: Optional per-user concurrent command limits. Monitoring is enabled in this sample; termination is disabled.
+# P4D 2026.2 or later also offers the group attribute MaxCommands.
+# THE ORDER OF THE GROUPS IS IMPORTANT - the first match wins, so more specific patterns should come first (e.g. service users should be first)
+# Zero means no limit.
+# Running and idle entries count, including commands outside candidate_cmds.
+# Only matching candidate_cmds can be terminated; blank matches all commands.
+cmdlimits:
+  enabled: true
+  enforce_kills: false
+  candidate_cmds: "annotate|changes|changelists|describe|diff|diff2|filelog|files|fstat|grep|integrated|interchanges|istat|opened|print|sync|transmit|IDLE"
+  groups:
+  - description: "Service users"
+    users: "^svc_"
+    user_max_cmds: 0
+  - description: "Other users"
+    users: ".*"
+    user_max_cmds: 500
+
+# ----------------------
+# notifications: Optional outbound alerts for limit kill candidates and actual kills.
 # Set mode to "bot" to use chat.postMessage; otherwise use an incoming webhook.
 notifications:
   cooldown_seconds: 300  # Per alert type and delivery route; 0 disables rate limiting.

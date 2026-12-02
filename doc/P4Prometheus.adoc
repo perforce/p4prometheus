@@ -135,7 +135,7 @@ corresponding label is `(unknown)`. Counters reset when the collector restarts.
 
 === p4metrics Metrics
 
-`p4metrics` replaces the legacy `monitor_metrics.sh` metrics while retaining compatible names and labels. It reports active processes, memory, server identity and uptime, replication, journal/log rotation, license state, SDP job results, Swarm status, and optional memory-limit enforcement.
+`p4metrics` replaces the legacy `monitor_metrics.sh` metrics while retaining compatible names and labels. It reports active processes, memory, server identity and uptime, replication, journal/log rotation, license state, SDP job results, Swarm status, and optional memory and command-limit enforcement.
 
 [cols="1,2",options="header"]
 |===
@@ -146,6 +146,9 @@ corresponding label is `(unknown)`. Counters reset when the collector restarts.
 
 |Memory and limits
 |`p4_active_memory_by_cmd`, `p4_active_memory_by_user`, `p4_memlimit_kill_candidates`, `p4_memlimit_kills_total`
+
+|Command limits
+|`p4_cmdlimit_kill_candidates`, `p4_cmdlimit_kills_total`
 
 |Replication
 |`p4_pull_queue_total`, `p4_pull_replica_lag`, `p4_pull_replication_error`
@@ -163,6 +166,13 @@ corresponding label is `(unknown)`. Counters reset when the collector restarts.
 `p4_monitor_by_prog{prog}` counts monitor-table entries by client program. The
 text " (brokered)" is removed from program names. It is enabled by default;
 set `cmds_by_prog: false` in the p4metrics configuration to disable it.
+
+When `cmdlimits` is enabled, `p4_cmdlimit_kill_candidates` is a gauge of
+currently selected candidates, and `p4_cmdlimit_kills_total` counts successful
+termination requests, including dry runs. Enforcement is opt-in. P4D 2026.2 or
+later also offers the group attribute `MaxCommands`. See the
+link:../cmd/p4metrics/README.md#command-limits-configuration[p4metrics command limits documentation]
+for ordering, notifications, and interactions with memory limits.
 
 === Lock Metrics
 
@@ -286,6 +296,12 @@ names are generated from keys returned by `p4d --show-realtime`; the
 
 |`p4_cmd_user_detail_cumulative_seconds`
 |The total in seconds (by user and cmd)
+
+|`p4_cmdlimit_kill_candidates`
+|Number of command limit termination candidates in the current monitor snapshot
+
+|`p4_cmdlimit_kills_total`
+|Total successful command limit termination requests
 
 |`p4_cmds_fatal_errors`
 |The number of commands exited with server fatal error
