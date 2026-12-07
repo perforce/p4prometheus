@@ -104,3 +104,33 @@ the made-up `helix.p4demo.com` example is `p4.p4demo.com`; the sample health-che
 Internal Go name `monitorHelixAuthSvc` became `monitorP4AuthSvc` (no `go` toolchain on this host, so
 the rename was checked by grep only; run `go vet`/`go test` before merging). The doc anchor
 `_helix_proxy_installation` became `_p4_proxy_installation`.
+
+## Package rename map (checked against package.perforce.com, apt jammy/noble/resolute and yum rhel/8)
+The 2025.1 release renamed the packages. The old `helix-*` names are still published, but their
+newest builds (2026.1, 2026.2) are empty "Transitional upgrade package for 2025.1 name change"
+shims. Only the apt package lists and the RHEL 8 yum listing were checked, not older distros.
+
+| Old name | New name |
+|---|---|
+| `helix-p4d` (and `helix-p4d-base`) | `p4-server` (`p4-server-base`) |
+| `helix-p4dctl` | `p4-server-control` |
+| `helix-cli` (`-base`) | `p4-cli` (`p4-cli-base`) |
+| `helix-broker` (`-base`) | `p4-broker` (`p4-broker-base`) |
+| `helix-proxy` (`-base`) | `p4-proxy` (`p4-proxy-base`) |
+| `helix-git-connector` | `p4-git-connector` |
+| `helix-plugin-filter` | `p4search-filter` |
+| `helix-auth-svc` | not renamed yet (description now says "P4 Authentication Service") |
+| `helix-swarm` (`-optional`, `-triggers`) | not renamed yet (2026.4 still "Helix Swarm") |
+| `helix-p4search` | not renamed yet (2026.5 description still says "for Helix Core") |
+| TeamHub | `hth`, `hth-db`, `hth-web` |
+
+Only the commented-out `apt-get install` lines in the two Dockerfiles named a package
+(`helix-p4d`, now `p4-server`). Whether Swarm, the auth service and P4 Search will get new
+package names is for those product teams to confirm.
+
+## P4 Search status sample (`cmd/p4metrics/README.md`)
+The sample is saved output of P4 Search's `/api/v1/status`. `p4-auth` and `p4-index` are two
+separate checks reporting the same user. Reading (unconfirmed): P4 Search logs in to the P4 Server
+once to serve searches and once for the indexer that feeds Elasticsearch. The titles were
+renamed to "P4 Service authentication" and "P4 Index authentication"; confirm with the P4 Search
+team, or replace the sample with the current build's output.
