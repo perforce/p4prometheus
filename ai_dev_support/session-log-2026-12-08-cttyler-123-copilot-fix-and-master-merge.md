@@ -92,3 +92,26 @@ it as not draft afterwards; mergeable state was still "unknown" (computing) when
 - SELinux and firewalld are off on the Gen6 hosts, so SELinux paths of the uninstallers were not
   exercised there (the Ubuntu hosts do not have SELinux either); `semanage fcontext -d` is
   best-effort and its failures are ignored.
+
+## Gen6 access from the AI host (end of session)
+User decision: keep this host (p4hms) as the "AI session driver" and use Gen6 only for testing.
+- No `/etc/hosts` entries were added, on purpose: Gen6 and Gen7 both use 10.0.0.x (this host is
+  10.0.0.13/28 and the Gen6 jump box is 10.0.0.12/28; `10.0.0.4` is `bos-helix-01` in Gen6 but
+  `p4c-bos-01` in Gen7), so Gen6 names pointing at those addresses would silently reach Gen7 hosts.
+- Added to `/root/.ssh/config` (backup: `config.bak-2026-12-08`): `Host gen6-jump` -> 3.95.158.19.
+  Use `ssh gen6-jump 'ssh -q bos-helix-02 <cmd>'`. Tried a `ProxyJump` alias per Gen6 host; it
+  connects but fails authentication, because only the jump box's key is authorized on the Gen6
+  hosts. Direct aliases (and plain `rsync`/`scp` to Gen6) would need this host's public key added
+  to root's `authorized_keys` on the five Gen6 hosts; not done, awaiting the user's decision.
+- File copy pattern used today: rsync to the jump box (`/root/rocky_scripts/`), then rsync from
+  there to the Gen6 host.
+
+## State at the pause
+- #122 closed. #123 = PR #129: ready for review, Robert requested, merges cleanly with master as
+  of 2026-12-08 evening. #124 branch `cttyler-2026-12-issue124`: 47 commits ahead of master incl.
+  the #123 commits, NOT pushed, no PR; open it after #123 merges (then `git merge origin/master`
+  into it first). #126 on hold until #122-#124 ship in a release (user decision).
+- Lab leftovers (harmless): `/root/uninst/` on p4-04, p4-05, bos-helix-02; `/root/airgap_test/` on
+  p4-04, p4-05, bos-helix-02; `/root/rocky_scripts/` on the jump box. p4-04, p4-05 and
+  bos-helix-02 run the P4 Server role again; p4-05 and bos-helix-02 have the new scripts in
+  `/p4/common/site/bin` (originals in `/root/airgap_test/site_bin_backup/`).
