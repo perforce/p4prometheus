@@ -29,10 +29,14 @@ echo "systemctl $*" >> "${FAKE_SYSTEMCTL_LOG:-/dev/null}"
 exit 0
 EOF
 chmod 755 "$work/fakebin/systemctl"
+# semanage is slow (seconds per call on Rocky) and must not touch the host policy in a sandbox
+printf '#!/bin/sh\nexit 0\n' > "$work/fakebin/semanage"
+chmod 755 "$work/fakebin/semanage"
 export PATH="$work/fakebin:$PATH"
 export FAKE_SYSTEMCTL_LOG="$work/systemctl.log"
 mkdir -p "$work/units"
 export UN_SYSTEMD_DIR="$work/units"
+export UN_METRICS_LINK="$work/p4_metrics_link"
 
 # ---- helper unit tests -------------------------------------------------
 # shellcheck source=../p4prom_common.sh
@@ -103,6 +107,22 @@ run_p4d --yes
 run_p4d --yes
 check "p4d: a second run is a no-op that exits 0" [ $? -eq 0 ]
 check "p4d: a second run says there is nothing to do" grep -q "Nothing to do" "$work/out.log"
+
+# metrics symlink: removed only in SDP mode and only when it points at our metrics directory
+setup_p4d
+mkdir -p "$work/p4d/sdp_config"
+ln -s "$work/p4d/metrics" "$UN_METRICS_LINK"
+bash "$scripts/uninstall_p4prom.sh" -nosdp -c "$work/p4d/config" --yes < /dev/null > "$work/out.log" 2>&1
+check "p4d: a metrics link is left alone in -nosdp mode" [ -L "$UN_METRICS_LINK" ]
+rm -f "$UN_METRICS_LINK"; setup_p4d
+ln -s "$work/p4d/other" "$UN_METRICS_LINK"
+bash "$scripts/uninstall_p4prom.sh" -c "$work/p4d/config" -b "$work/p4d/bin" -m "$work/p4d/metrics" --yes < /dev/null > "$work/out.log" 2>&1
+check "p4d: SDP mode keeps a metrics link that points somewhere else" [ -L "$UN_METRICS_LINK" ]
+rm -f "$UN_METRICS_LINK"; setup_p4d
+ln -s "$work/p4d/metrics" "$UN_METRICS_LINK"
+bash "$scripts/uninstall_p4prom.sh" -c "$work/p4d/config" -b "$work/p4d/bin" -m "$work/p4d/metrics" --yes < /dev/null > "$work/out.log" 2>&1
+check "p4d: SDP mode removes the metrics link that points at our metrics directory" bash -c "[ ! -L '$UN_METRICS_LINK' ]"
+rm -f "$UN_METRICS_LINK"
 
 # ---- uninstall_prom_graf.sh ---------------------------------------------
 setup_mon() {

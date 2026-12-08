@@ -65,3 +65,20 @@ it as not draft afterwards; mergeable state was still "unknown" (computing) when
   with the mutation). Nothing was committed or pushed with the lost state.
 - Not run: the Rocky 8 hosts (Gen6 did not answer ssh); the proxy uninstaller was not run against a
   real P4 Proxy (`p4p`), only against the collector and node_exporter units.
+
+## Gen6 / Rocky 8 retest (same day)
+- The "Gen6 lab not answering" was my mistake, not a lab fault: the Gen6 names (`bos-helix-02`,
+  `helix-02`, ...) resolve only from the jump box's `/etc/hosts` (`3.95.158.19`, bsw-lab-ui); they
+  do not resolve from the AI host (Gen7 names like `p4c-bos-02` there are different Ubuntu hosts).
+  All five Gen6 hosts are Rocky 8.10, services active, ssh from the jump box works. Reach them with
+  `ssh -q -l root 3.95.158.19` then `ssh -q <name>`.
+- Rocky 8.10 (bos-helix-02, SDP): `install_p4prom.sh 1 --local-tarballs-dir` and `update_p4prom.sh`
+  run from `/p4/common/site/bin` (the failing scenario Copilot described): both exit 0, both
+  monitor scripts reported as "Using local script" and kept, services active, 223 `p4_` metrics.
+  Original `site/bin` contents saved in `/root/airgap_test/site_bin_backup/`.
+- Bug found by running `test_uninstall.sh` on that SDP host: `uninstall_p4prom.sh` removed
+  `/p4/metrics` whenever it was a symlink, even in `-nosdp` mode or when it pointed elsewhere (the
+  sandbox run deleted the real link; the following install recreated it, so no lasting harm). Now
+  it is removed only in SDP mode and only if it points at the metrics directory being managed.
+  `UN_METRICS_LINK` (test hook, like `UN_SYSTEMD_DIR`) lets the sandbox test cover this without
+  touching the real link. Lesson: a sandbox test must not depend on real host paths.

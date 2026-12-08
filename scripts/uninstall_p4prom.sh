@@ -23,7 +23,7 @@ source "$COMMON_LIB" || { echo "Error: Failed to source common library $COMMON_L
 # Defaults, as used by install_p4prom.sh. The state file written by the installer
 # (p4prom_install.env) overrides them; command line options override both.
 metrics_root=/hxlogs/metrics
-metrics_link=/p4/metrics
+metrics_link="${UN_METRICS_LINK:-/p4/metrics}"   # override is for the sandbox tests only
 local_bin_dir=/usr/local/bin
 
 # ============================================================
@@ -223,7 +223,9 @@ remove_everything() {
     done
 
     msg "Metrics link and install state:"
-    if [[ -L "$metrics_link" ]]; then
+    # Only the SDP installer creates this link; remove it only if it points at our metrics directory.
+    if [[ $UseSDP -eq 1 && -L "$metrics_link" \
+            && "$(readlink -f "$metrics_link")" == "$(readlink -f "$metrics_root")" ]]; then
         un_file "$metrics_link"
     fi
     un_file "$state_file"
