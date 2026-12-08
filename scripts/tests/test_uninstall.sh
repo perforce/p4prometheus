@@ -1,8 +1,8 @@
 #!/bin/bash
-# Sandbox tests for uninstall_p4prom.sh, uninstall_prom_graf.sh and the un_* helpers in
-# p4prom_common.sh. Everything happens in a temporary directory using -c/-b/-m/-d, with a fake
-# systemctl first in PATH, so no real service is touched. The tests are skipped (exit 0) if this
-# host already has units that the scripts would act on, or when not run as root.
+# Sandbox tests for uninstall_p4prom.sh, uninstall_prom_graf.sh, uninstall_p4proxyprom.sh and the
+# un_* helpers in p4prom_common.sh. Everything happens in a temporary directory using -c/-b/-m/-d,
+# with a fake systemctl first in PATH and UN_SYSTEMD_DIR pointing at a temporary directory, so no
+# real service or unit file is touched. The tests are skipped (exit 0) when not run as root.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,15 +12,6 @@ if [[ $(id -u) -ne 0 ]]; then
     echo "SKIP: uninstall tests need root"
     exit 0
 fi
-for u in p4prometheus p4metrics p4monitor_locks node_exporter vmagent prometheus alertmanager victoria-metrics pushgateway pint; do
-    for ext in service timer; do
-        if [[ -f "/etc/systemd/system/$u.$ext" ]]; then
-            echo "SKIP: /etc/systemd/system/$u.$ext exists on this host; not safe to run"
-            exit 0
-        fi
-    done
-done
-
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fails=0
@@ -40,6 +31,8 @@ EOF
 chmod 755 "$work/fakebin/systemctl"
 export PATH="$work/fakebin:$PATH"
 export FAKE_SYSTEMCTL_LOG="$work/systemctl.log"
+mkdir -p "$work/units"
+export UN_SYSTEMD_DIR="$work/units"
 
 # ---- helper unit tests -------------------------------------------------
 # shellcheck source=../p4prom_common.sh
@@ -141,8 +134,90 @@ check "mon: --remove-data removes victoria-metrics data" gone "$work/mon/data/vi
 check "mon: --remove-data never removes the data root" exists "$work/mon/data"
 check "mon: --remove-data keeps directories it did not create" exists "$work/mon/data/other"
 
+# ---- node_exporter is shared between roles ------------------------------
+touch_unit() { : > "$work/units/$1.service"; }
+rm -f "$work"/units/*
+
+# P4 Server uninstall must leave node_exporter alone when a proxy (or monitoring stack) uses it
+setup_p4d
+touch_unit node_exporter; touch_unit p4prometheus; touch_unit p4proxyprometheus
+run_p4d --yes
+check "shared: P4 Server uninstall removes its own unit" gone "$work/units/p4prometheus.service"
+check "shared: P4 Server uninstall keeps node_exporter unit when a proxy exists" exists "$work/units/node_exporter.service"
+check "shared: P4 Server uninstall keeps the node_exporter binary when a proxy exists" exists "$work/p4d/bin/node_exporter"
+check "shared: P4 Server uninstall keeps the proxy unit" exists "$work/units/p4proxyprometheus.service"
+rm -f "$work"/units/*
+
+# monitoring uninstall must leave node_exporter alone when a proxy uses it
+setup_mon
+touch_unit node_exporter; touch_unit prometheus; touch_unit p4proxyprometheus
+run_mon --yes
+check "shared: monitoring uninstall removes the prometheus unit" gone "$work/units/prometheus.service"
+check "shared: monitoring uninstall keeps node_exporter unit when a proxy exists" exists "$work/units/node_exporter.service"
+check "shared: monitoring uninstall keeps the node_exporter binary when a proxy exists" exists "$work/mon/bin/node_exporter"
+rm -f "$work"/units/*
+
+# ---- uninstall_p4proxyprom.sh ---------------------------------------------
+setup_proxy() {  # setup_proxy <manage_node_exporter 0|1|none>
+    rm -rf "$work/px"; rm -f "$work"/units/*
+    mkdir -p "$work/px/config" "$work/px/bin" "$work/px/metrics"
+    : > "$work/px/bin/p4proxyprometheus"; : > "$work/px/bin/node_exporter"
+    echo 'p4p_log: x' > "$work/px/config/p4proxyprometheus.yaml"
+    : > "$work/px/metrics/p4_proxy-1.prom"; : > "$work/px/metrics/other.prom"
+    touch_unit p4proxyprometheus; touch_unit node_exporter
+    if [[ $1 != none ]]; then
+        printf 'proxy_user=perforce\nproxy_group=perforce\nproxy_metrics_dir=%s\nproxy_bin_dir=%s\nproxy_config_dir=%s\nproxy_manage_node_exporter=%s\n' \
+            "$work/px/metrics" "$work/px/bin" "$work/px/config" "$1" > "$work/px/config/p4proxyprom_install.env"
+    fi
+}
+run_px() { bash "$scripts/uninstall_p4proxyprom.sh" -c "$work/px/config" "$@" < /dev/null > "$work/out.log" 2>&1; }
+
+setup_proxy 1
+run_px --dry-run
+check "proxy: --dry-run exits 0 and removes nothing" bash -c "[ $? -eq 0 ] && [ -e '$work/px/bin/p4proxyprometheus' ] && [ -e '$work/units/p4proxyprometheus.service' ]"
+run_px
+check "proxy: refuses without --yes when there is no terminal" [ $? -ne 0 ]
+run_px --yes
+check "proxy: --yes exits 0" [ $? -eq 0 ]
+check "proxy: removes the proxy unit" gone "$work/units/p4proxyprometheus.service"
+check "proxy: removes the proxy binary" gone "$work/px/bin/p4proxyprometheus"
+check "proxy: removes node_exporter unit when the installer installed it" gone "$work/units/node_exporter.service"
+check "proxy: removes node_exporter binary when the installer installed it" gone "$work/px/bin/node_exporter"
+check "proxy: removes the state file" gone "$work/px/config/p4proxyprom_install.env"
+check "proxy: default keeps configuration" exists "$work/px/config/p4proxyprometheus.yaml"
+check "proxy: default keeps metrics" exists "$work/px/metrics/p4_proxy-1.prom"
+
+setup_proxy 1
+run_px --purge --yes
+check "proxy: --purge removes configuration" gone "$work/px/config/p4proxyprometheus.yaml"
+check "proxy: --purge removes the proxy metrics file" gone "$work/px/metrics/p4_proxy-1.prom"
+check "proxy: --purge keeps other .prom files" exists "$work/px/metrics/other.prom"
+
+setup_proxy 0
+run_px --purge --yes
+check "proxy: reused node_exporter unit is kept" exists "$work/units/node_exporter.service"
+check "proxy: reused node_exporter binary is kept" exists "$work/px/bin/node_exporter"
+check "proxy: proxy unit still removed when node_exporter was reused" gone "$work/units/p4proxyprometheus.service"
+check "proxy: metrics directory is kept when node_exporter was reused" exists "$work/px/metrics"
+
+setup_proxy none
+run_px --yes
+check "proxy: with no state file node_exporter is left alone" exists "$work/units/node_exporter.service"
+check "proxy: with no state file the proxy is still removed" gone "$work/units/p4proxyprometheus.service"
+
+setup_proxy 1
+touch_unit p4prometheus
+run_px --yes
+check "proxy: node_exporter kept when the P4 Server role uses it" exists "$work/units/node_exporter.service"
+check "proxy: node_exporter binary kept when the P4 Server role uses it" exists "$work/px/bin/node_exporter"
+
+setup_proxy 1
+run_px --yes; run_px --yes
+check "proxy: a second run is a no-op that exits 0" [ $? -eq 0 ]
+check "proxy: a second run says there is nothing to do" grep -q "Nothing to do" "$work/out.log"
+
 if [[ $fails -ne 0 ]]; then
     echo "FAILED: $fails check(s)"
     exit 1
 fi
-echo "PASS: uninstall helpers, uninstall_p4prom.sh and uninstall_prom_graf.sh"
+echo "PASS: uninstall helpers, uninstall_p4prom.sh, uninstall_prom_graf.sh and uninstall_p4proxyprom.sh"

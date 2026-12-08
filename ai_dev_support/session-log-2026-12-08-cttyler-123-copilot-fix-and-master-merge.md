@@ -27,3 +27,41 @@ re-test, push, ready for review), then update #124 and add the proxy uninstaller
   contents: `/root/airgap_test/site_bin_backup/` on p4-05; scripts there are now the new versions.
 - Not repeated: the Rocky 8 P4 Server host (bos-helix-02 did not answer ssh) and the monitoring-server
   air-gap runs; neither path was touched by master's changes except shared `p4prom_common.sh`.
+
+## Pushed and PR #129
+Pushed `cttyler-2026-10-issue123` (94702f4..4110026). Replied on Copilot's inline comment, posted
+a summary comment for Robert, and marked PR #129 ready for review (it was a draft). GitHub reported
+it as not draft afterwards; mergeable state was still "unknown" (computing) when last checked.
+
+## #124 branch (`cttyler-2026-12-issue124`)
+- Merged the updated #123 branch in (conflicts only in docs/release notes; P4 branding kept,
+  HTML regenerated). Master had no further commits at that point (0 behind).
+- Scope change (user): the proxy uninstaller is now IN scope for #124. New
+  `scripts/uninstall_p4proxyprom.sh` (same design as the other two: plan/run, `--dry-run`, typed
+  `REMOVE` or `--yes`, keep config/data unless `--remove-config`/`--remove-data`/`--purge`).
+  Design points from reading Robert's `install_p4proxyprom.sh`:
+  - The installer records `proxy_manage_node_exporter` (1 installed it, 0 reused an existing one) in
+    `p4proxyprom_install.env`. The uninstaller removes node_exporter only when that is 1 and no
+    other role (p4prometheus, p4metrics, prometheus, victoria-metrics services) uses it; state
+    missing means ownership unknown, so it is left alone.
+  - `install_p4proxyprom.sh` refuses to run while `p4proxyprometheus.yaml` exists, so keeping the
+    config (default) blocks a reinstall; the script and docs say to use `--purge`/`--remove-config`.
+  - Metrics: only `p4_proxy*.prom` are removed (the directory is shared with node_exporter); the
+    directory is removed if empty only when the proxy installer created it.
+- The other two uninstallers now also treat `p4proxyprometheus.service` as a user of the shared
+  node_exporter.
+- Test hook: `UN_SYSTEMD_DIR` redirects the unit directory so `test_uninstall.sh` never touches
+  real units (the old "skip if real units exist" guard is gone). Checked by mutation: removing the
+  proxy clause from `uninstall_p4prom.sh` makes the two shared-node_exporter checks fail.
+- Real host test on p4-04 (Ubuntu 24): (A) proxy installed next to the existing node_exporter
+  (state says reused): dry run and `--purge --yes` removed only proxy pieces, node_exporter and
+  p4_* metrics (386) untouched. (B) P4 Server role uninstalled, proxy installed fresh (installer
+  manages node_exporter): `--purge --yes` removed units, binaries, config, state, metrics and the
+  empty `/var/metrics` and `/etc/p4prometheus`; leftover scan clean (the node_exporter user remains
+  by design). The proxy installed again after the purge, was purged again, and the P4 Server role was
+  restored with `install_p4prom.sh 1` (350 `p4_` metrics).
+- A slip during this session: a `git checkout` of one file for a mutation test reverted uncommitted
+  edits to `uninstall_p4prom.sh`; they were re-applied and the sandbox test re-run (passes; fails
+  with the mutation). Nothing was committed or pushed with the lost state.
+- Not run: the Rocky 8 hosts (Gen6 did not answer ssh); the proxy uninstaller was not run against a
+  real P4 Proxy (`p4p`), only against the collector and node_exporter units.

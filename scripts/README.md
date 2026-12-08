@@ -43,6 +43,7 @@ them through `sudo`.
 | `install_p4prom.sh` | Install all P4 Server host monitoring components. |
 | `update_p4prom.sh` | Update P4 Server host monitoring components and refresh their systemd units. |
 | `install_p4proxyprom.sh` / `update_p4proxyprom.sh` | Install or update a single proxy collector and node_exporter; see [proxy instructions](../cmd/p4proxyprometheus/README.md). |
+| `uninstall_prom_graf.sh` / `uninstall_p4prom.sh` / `uninstall_p4proxyprom.sh` | Remove what the matching installer installed (monitoring server, P4 Server, P4 Proxy). Keep configuration and data unless asked; start with `--dry-run`. |
 | `install_node.sh` / `update_node.sh` | Install or update node_exporter on a host that is not a P4 Server. |
 | `install_lslocks.sh` | Install only lock monitoring for legacy or limited deployments. |
 | `check_for_updates.sh` | Download current scripts into the installed script directory. It updates and re-executes itself first. |

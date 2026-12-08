@@ -1605,21 +1605,22 @@ un_rmdir_if_empty() {
 }
 
 # un_unit <name>: stop, disable and remove the systemd service (and timer, if any) <name>.
+# UN_SYSTEMD_DIR overrides /etc/systemd/system; it exists only so the sandbox tests can run safely.
 un_unit() {
-    local name=$1 u present=0
+    local name=$1 u present=0 sd="${UN_SYSTEMD_DIR:-/etc/systemd/system}"
     for u in "${name}.timer" "${name}.service"; do
-        [[ -f "/etc/systemd/system/$u" ]] && present=1
+        [[ -f "$sd/$u" ]] && present=1
     done
     [[ $present -eq 1 ]] || return 0
     UN_COUNT+=1
     if [[ "$UN_MODE" == "plan" ]]; then
-        msg "  - systemd unit ${name} (stop, disable, remove /etc/systemd/system/${name}.*)"
+        msg "  - systemd unit ${name} (stop, disable, remove ${sd}/${name}.*)"
         return 0
     fi
     for u in "${name}.timer" "${name}.service"; do
-        if [[ -f "/etc/systemd/system/$u" ]]; then
+        if [[ -f "$sd/$u" ]]; then
             systemctl disable --now "$u" >/dev/null 2>&1 || true
-            rm -f -- "/etc/systemd/system/$u"
+            rm -f -- "$sd/$u"
         fi
     done
     systemctl reset-failed "${name}.service" >/dev/null 2>&1 || true

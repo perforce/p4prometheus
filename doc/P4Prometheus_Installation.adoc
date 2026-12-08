@@ -250,6 +250,16 @@ Removes what `install_p4prom.sh` installed on a P4 Server. See <<uninstalling>>.
 include::../scripts/uninstall_p4prom.sh[tags=includeManual]
 ----
 
+==== uninstall_p4proxyprom.sh
+
+Removes what `install_p4proxyprom.sh` installed on a P4 Proxy host. See <<uninstalling>>.
+
+[source]
+.Usage
+----
+include::../scripts/uninstall_p4proxyprom.sh[tags=includeManual]
+----
+
 === Upgrades
 
 In an SDP environment, run the update checker as the `perforce` user:
@@ -266,7 +276,7 @@ For very old installations where `update_p4prom.sh` was not downloaded, remove `
 [[uninstalling]]
 === Uninstalling and Starting Over
 
-`uninstall_prom_graf.sh` (monitoring server) and `uninstall_p4prom.sh` (P4 Server) reverse the matching installer, so a broken or half-finished install can go back to "nothing installed" and be installed again from scratch. They never download anything and never contact `p4d`, so they work on a damaged installation. `p4prom_common.sh` must be in the same directory as the script.
+`uninstall_prom_graf.sh` (monitoring server), `uninstall_p4prom.sh` (P4 Server) and `uninstall_p4proxyprom.sh` (P4 Proxy) reverse the matching installer, so a broken or half-finished install can go back to "nothing installed" and be installed again from scratch. They never download anything and never contact `p4d`, so they work on a damaged installation. `p4prom_common.sh` must be in the same directory as the script.
 
 Always preview first:
 
@@ -276,6 +286,8 @@ sudo ./uninstall_p4prom.sh --dry-run
 sudo ./uninstall_p4prom.sh
 sudo ./uninstall_prom_graf.sh --dry-run
 sudo ./uninstall_prom_graf.sh
+sudo ./uninstall_p4proxyprom.sh --dry-run
+sudo ./uninstall_p4proxyprom.sh
 ----
 
 Without `--yes` the script lists everything it will remove and waits for you to type `REMOVE`. With no terminal (cron, automation) it refuses to run unless you pass `--yes`.
@@ -286,10 +298,10 @@ By default the scripts stop, disable and remove the systemd units, the binaries 
 |===
 |Kept by default |Removed with
 
-|Configuration and secrets: `/etc/prometheus`, `/etc/alertmanager` and the provisioned Grafana data source and dashboards (monitoring server); `p4prometheus.yaml`, `p4metrics.yaml`, `p4monitor_locks.yaml` and the `.env` secrets files (P4 Server)
+|Configuration and secrets: `/etc/prometheus`, `/etc/alertmanager` and the provisioned Grafana data source and dashboards (monitoring server); `p4prometheus.yaml`, `p4metrics.yaml`, `p4monitor_locks.yaml` and the `.env` secrets files (P4 Server); `p4proxyprometheus.yaml` (P4 Proxy)
 |`--remove-config`
 
-|Collected data: the `prometheus`, `victoria-metrics`, `alertmanager` and `pushgateway` directories under the `-d` data root (monitoring server); `*.prom` files in the metrics directory (P4 Server)
+|Collected data: the `prometheus`, `victoria-metrics`, `alertmanager` and `pushgateway` directories under the `-d` data root (monitoring server); `*.prom` files in the metrics directory (P4 Server); the `p4_proxy*.prom` files (P4 Proxy)
 |`--remove-data`
 
 |Grafana itself: package, repository definition, `/etc/grafana`, `/var/lib/grafana`, `/var/log/grafana` (monitoring server only; Grafana may be used for more than P4Prometheus)
@@ -298,9 +310,11 @@ By default the scripts stop, disable and remove the systemd units, the binaries 
 
 `--purge` means `--remove-config --remove-data`; it does not remove Grafana. The data root itself (for example a dedicated volume) is never removed, and a directory that is a mount point is skipped.
 
-Paths are read from the state file the installer wrote (`/etc/p4prometheus-monitoring/install.env`, or `p4prom_install.env` in the P4 Server config directory). Pass `-d`, `-b`, `-m` or `-c` if the state file is missing and you used non-default locations.
+Paths are read from the state file the installer wrote (`/etc/p4prometheus-monitoring/install.env`, `p4prom_install.env` in the P4 Server config directory, or `p4proxyprom_install.env` in the P4 Proxy config directory). Pass `-d`, `-b`, `-m` or `-c` if the state file is missing and you used non-default locations.
 
-On a host that has both roles (see <<Combined-Role Hosts>>), each uninstaller leaves the shared `node_exporter` in place and says so; the second uninstaller you run removes it.
+On a host that has more than one role (see <<Combined-Role Hosts>>), each uninstaller leaves the shared `node_exporter` in place and says so; the last uninstaller you run removes it. `uninstall_p4proxyprom.sh` also checks the install state: if `install_p4proxyprom.sh` reused a `node_exporter` that was already on the host, it is never removed, and with no state file it is left alone because ownership is unknown.
+
+`install_p4proxyprom.sh` refuses to run while `p4proxyprometheus.yaml` exists. To install the proxy collector again after an uninstall, use `--purge` (or `--remove-config`), or move that file aside first.
 
 Not undone: the OS users the installer created (`userdel` them if you want), packages such as `jq`, cron entries that `install_p4prom.sh` commented out, SDP log rotation changes, and the AWS CLI. The script prints this list when it finishes.
 

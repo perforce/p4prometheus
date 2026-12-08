@@ -177,10 +177,12 @@ skip_if_ours() {
     [[ "$(dirname "$real")" == "$SCRIPT_DIR" ]]
 }
 
-# node_exporter is shared with the monitoring-server role (install_prom_graf.sh). On a host that
-# has both, leave it for uninstall_prom_graf.sh to remove so this run cannot stop its metrics.
+# node_exporter is shared with the monitoring-server role (install_prom_graf.sh) and the P4 Proxy
+# role (install_p4proxyprom.sh). On a host that has either, leave it for that role's uninstaller so
+# this run cannot stop its metrics.
 shared_node_exporter=0
-if [[ -f /etc/systemd/system/prometheus.service || -f /etc/systemd/system/victoria-metrics.service ]]; then
+sd="${UN_SYSTEMD_DIR:-/etc/systemd/system}"   # override is for the sandbox tests only
+if [[ -f "$sd/prometheus.service" || -f "$sd/victoria-metrics.service" || -f "$sd/p4proxyprometheus.service" ]]; then
     shared_node_exporter=1
 fi
 
@@ -190,7 +192,7 @@ remove_everything() {
     local svc
     for svc in p4monitor_locks p4metrics p4prometheus node_exporter vmagent; do
         if [[ "$svc" == node_exporter && $shared_node_exporter -eq 1 ]]; then
-            msg "  skipped: node_exporter is also used by the monitoring stack on this host (uninstall_prom_graf.sh removes it)"
+            msg "  skipped: node_exporter is also used by another role on this host (monitoring stack or P4 Proxy); uninstall that role to remove it"
             continue
         fi
         un_unit "$svc"

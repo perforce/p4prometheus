@@ -156,10 +156,12 @@ grafana_pkg_installed() {
     fi
 }
 
-# node_exporter is shared with the P4 Server role (install_p4prom.sh). On a host that has both,
-# leave it for uninstall_p4prom.sh to remove so this run cannot silently stop p4_* metrics.
+# node_exporter is shared with the P4 Server role (install_p4prom.sh) and the P4 Proxy role
+# (install_p4proxyprom.sh). On a host that has either, leave it for that role's uninstaller so this
+# run cannot silently stop its metrics.
 shared_node_exporter=0
-if [[ -f /etc/systemd/system/p4prometheus.service || -f /etc/systemd/system/p4metrics.service ]]; then
+if [[ -f "${UN_SYSTEMD_DIR:-/etc/systemd/system}/p4prometheus.service" || -f "${UN_SYSTEMD_DIR:-/etc/systemd/system}/p4metrics.service" \
+        || -f "${UN_SYSTEMD_DIR:-/etc/systemd/system}/p4proxyprometheus.service" ]]; then
     shared_node_exporter=1
 fi
 
@@ -170,7 +172,7 @@ remove_everything() {
     msg "Services:"
     for svc in pint pushgateway prometheus alertmanager victoria-metrics node_exporter; do
         if [[ "$svc" == node_exporter && $shared_node_exporter -eq 1 ]]; then
-            msg "  skipped: node_exporter is also used by p4prometheus/p4metrics on this host (uninstall_p4prom.sh removes it)"
+            msg "  skipped: node_exporter is also used by another role on this host (P4 Server or P4 Proxy); uninstall that role to remove it"
             continue
         fi
         un_unit "$svc"
@@ -182,7 +184,7 @@ remove_everything() {
              victoria-metrics-prod vmagent-prod vmalert-prod vmauth-prod vmbackup-prod vmrestore-prod vmctl-prod; do
         [[ "$f" == node_exporter && $shared_node_exporter -eq 1 ]] && continue
         # vmagent-prod is also installed by install_p4prom.sh -push; keep it while that service exists.
-        [[ "$f" == vmagent-prod && -f /etc/systemd/system/vmagent.service ]] && continue
+        [[ "$f" == vmagent-prod && -f "${UN_SYSTEMD_DIR:-/etc/systemd/system}/vmagent.service" ]] && continue
         un_file "${bin_dir}/${f}"
         un_selinux_context "${bin_dir}/${f}"
     done
