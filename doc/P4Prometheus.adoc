@@ -1,7 +1,7 @@
 = Perforce P4Prometheus - Overview
 Perforce Professional Services <consulting@perforce.com>
 :revnumber: v2026.1
-:revdate: 2026-11-27
+:revdate: 2026-12-08
 :doctype: book
 :icons: font
 :toc:
@@ -154,7 +154,7 @@ corresponding label is `(unknown)`. Counters reset when the collector restarts.
 |`p4_pull_queue_total`, `p4_pull_replica_lag`, `p4_pull_replication_error`
 
 |Server and license
-|`p4_server_uptime`, `p4_p4d_build_info`, `p4_license_expires`, `p4_licensed_user_count`
+|`p4_server_uptime`, `p4_server_maxcommands`, `p4_p4d_build_info`, `p4_license_expires`, `p4_licensed_user_count`
 
 |SDP jobs and logs
 |`p4_sdp_checkpoint_error`, `p4_sdp_verify_errors`, `p4_journal_size`, `p4_log_size`
@@ -716,6 +716,9 @@ names are generated from keys returned by `p4d --show-realtime`; the
 
 |`p4_server_uptime`
 |P4D Server uptime (seconds)
+
+|`p4_server_maxcommands`
+|Configured maximum number of commands for the server (`server.maxcommands`)
 
 |`p4_ssl_cert_expires`
 |P4D SSL certificate expiry epoch seconds

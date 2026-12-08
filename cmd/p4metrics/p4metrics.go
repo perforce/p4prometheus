@@ -1860,8 +1860,36 @@ func (p4m *P4MonitorMetrics) parseFilesys(values []string) {
 	}
 }
 
+func (p4m *P4MonitorMetrics) parseServerMaxCommands(values []string) {
+	reConfig := regexp.MustCompile(`\S+=(\S+) \(\S+\)`)
+	configuredValue := ""
+	defaultValue := ""
+	for _, v := range values {
+		if !strings.HasPrefix(v, "server.maxcommands=") {
+			continue
+		}
+		if strings.Contains(v, "(configure)") {
+			configuredValue = reConfig.ReplaceAllString(v, "$1")
+		} else if strings.Contains(v, "(default)") {
+			defaultValue = reConfig.ReplaceAllString(v, "$1")
+		}
+	}
+	value := configuredValue
+	if value == "" {
+		value = defaultValue
+	}
+	if value != "" {
+		p4m.metrics = append(p4m.metrics, metricStruct{
+			name:  "p4_server_maxcommands",
+			help:  "Configured maximum number of commands for the server",
+			mtype: "gauge",
+			value: value,
+		})
+	}
+}
+
 func (p4m *P4MonitorMetrics) monitorFilesys() {
-	// Log current filesys.*.min settings
+	// Log current filesys.*.min and server.maxcommands settings
 	p4m.startMonitor("monitorFilesys", "p4_filesys")
 	defer p4m.completeMonitor()
 	// p4 configure show can give 2 values, or just the (default)
@@ -1878,8 +1906,15 @@ func (p4m *P4MonitorMetrics) monitorFilesys() {
 		}
 		configValues = append(configValues, vals...)
 	}
+	p4cmd, errbuf, p := p4m.newP4CmdPipe("configure show server.maxcommands")
+	vals, err := p.Exec(p4cmd).Slice()
+	if err != nil {
+		p4m.handleP4Error("Error running %s: %v, err:%q", p4cmd, err, errbuf)
+	}
+	configValues = append(configValues, vals...)
 	p4m.logger.Debugf("Filesys config values: %q", configValues)
 	p4m.parseFilesys(configValues)
+	p4m.parseServerMaxCommands(configValues)
 	p4m.writeMetricsFile()
 }
 

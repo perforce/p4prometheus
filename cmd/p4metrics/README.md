@@ -416,6 +416,7 @@ Look for lines showing memory percentages per command/user.
 **Q: Can I kill specific commands but not others?**
 
 A: Yes, use the `candidate_cmds` filter:
+
 ```yaml
 memlimits:
   enabled: true
