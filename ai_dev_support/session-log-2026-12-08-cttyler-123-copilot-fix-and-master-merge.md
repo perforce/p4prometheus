@@ -82,3 +82,13 @@ it as not draft afterwards; mergeable state was still "unknown" (computing) when
   it is removed only in SDP mode and only if it points at the metrics directory being managed.
   `UN_METRICS_LINK` (test hook, like `UN_SYSTEMD_DIR`) lets the sandbox test cover this without
   touching the real link. Lesson: a sandbox test must not depend on real host paths.
+- Rocky 8.10 (bos-helix-02) proxy uninstaller: (A) proxy installed next to the existing
+  node_exporter (state: reused): `--purge --yes` removed only proxy pieces, node_exporter and
+  p4prometheus stayed active. (B) P4 Server role uninstalled, proxy installed fresh (installer
+  manages node_exporter): `--purge --yes` removed units, binaries, config, state, metrics and the
+  empty `/var/metrics`, `/etc/p4prometheus`; leftover scan clean. P4 Server role restored with
+  `install_p4prom.sh 1` (216 `p4_` metrics, `/p4/metrics` link intact). `test_uninstall.sh` passes
+  under Rocky's bash 4.4 in about 3 seconds (it took minutes before the fake `semanage`).
+- SELinux and firewalld are off on the Gen6 hosts, so SELinux paths of the uninstallers were not
+  exercised there (the Ubuntu hosts do not have SELinux either); `semanage fcontext -d` is
+  best-effort and its failures are ignored.
