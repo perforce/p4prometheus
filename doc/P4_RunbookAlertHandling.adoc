@@ -704,6 +704,31 @@ If commands are hanging (verify with `sudo strace -p <pid>`), you can use `kill 
 
 IMPORTANT: Never use `kill -9` on Perforce processes as it risks corrupting database files.
 
+[[_p4d_commands_near_maxcommands]]
+### P4D commands nearing server.maxcommands
+
+Compare the total process count, including idle (`I`) processes,
+with `server.maxcommands` and
+inspect `p4 monitor show -ale`. Add site-specific investigation and escalation
+steps here. If `p4_server_maxcommands` is absent, the alert uses
+`rules.server_maxcommands_default` from `default-values.yml` (default 1000).
+
+.Resolution
+
+This can be a sign of automation tools or AI "running amok" and consuming excessive server resources.
+If the program consuming excessive resources can be identified (`p4 monitor show -ale`), investigate its source and rewrite/tweak it.
+
+IF you see `unknown` commands in the `Init()` state you may need to try and track back to the originating machine of these commands using TCP port information from the server logs or network monitoring tools such as `sudo ss -headmon`  cross referenced with `p4 monitor show -ale` output.
+
+[[_p4d_many_idle_processes]]
+### P4D has many idle processes
+
+Similar to the previous alert, most likely this is caused by badly behaved automation tools or clients leaving idle connections open.
+
+.Resolution
+
+Inspect idle connections with `p4 monitor show -ale` and look to find out what is causing the problem.
+
 ### Checkpoint Not Taken
 This alert indicates a checkpoint may not have been taken.
 

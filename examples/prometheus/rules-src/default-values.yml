@@ -17,6 +17,8 @@ mountpoints:
 rules:
   enable_hansoft_disk_alert: true
   monitor_user_process_threshold: 500
+  monitor_idle_process_threshold: 500
+  server_maxcommands_default: 1000
 custom:
   sdp_instance: "1"
   server_id: master

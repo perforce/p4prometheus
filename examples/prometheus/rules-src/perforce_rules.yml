@@ -4,6 +4,17 @@
 #! This file needs to be referenced from prometheus.yml
 #! Note the use of some user helpful labels, and also runbook_id attribute which
 #! is used in alertmanager config to create nice links in things like Slack integration messages.
+#@ server_maxcommands_expr = (
+#@   "sum by (instance, serverid) (p4_monitor_by_state)\n"
+#@   + "> on (instance, serverid)\n"
+#@   + "(\n"
+#@   + "  (0.8 * max by (instance, serverid) (p4_server_maxcommands))\n"
+#@   + "  or on (instance, serverid)\n"
+#@   + "  (sum by (instance, serverid) (p4_monitor_by_state) * 0 + "
+#@   + str(0.8 * float(data.values.rules.server_maxcommands_default))
+#@   + ")\n"
+#@   + ")"
+#@ )
 groups:
 - name: alert.rules
   rules:
@@ -100,6 +111,26 @@ groups:
         {{ $value | printf "%.0f" }} monitor entries for user {{ $labels.user }},
         above the configured threshold.
       runbook_id: _p4_user_many_monitor_processes
+
+  - alert: P4D commands nearing server.maxcommands
+    expr: #@ server_maxcommands_expr
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "P4D on {{ $labels.instance }} is nearing its server.maxcommands limit"
+      description: "{{ $labels.instance }} (server {{ $labels.serverid }}) has {{ $value | printf \"%.0f\" }} monitor entries, above 80% of server.maxcommands or the configured default when no metric is present."
+      runbook_id: _p4d_commands_near_maxcommands
+
+  - alert: P4D has many idle processes
+    expr: p4_monitor_by_state{state="I"} > (@= str(data.values.rules.monitor_idle_process_threshold) @)
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "P4D on {{ $labels.instance }} has many idle processes"
+      description: "{{ $labels.instance }} (server {{ $labels.serverid }}) has {{ $value | printf \"%.0f\" }} processes in the idle state, above the configured threshold."
+      runbook_id: _p4d_many_idle_processes
 
   - alert: P4D excessive commands paused by resource pressure
     expr: >-
