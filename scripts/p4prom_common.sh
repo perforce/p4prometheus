@@ -796,6 +796,30 @@ memlimits:
 EOF
     fi
 
+    if ! grep -qE '^[[:space:]]*cmdlimits:' "$p4metrics_config_file"; then
+        cat << EOF >> "$p4metrics_config_file"
+# ----------------------
+# cmdlimits: Optional per-user concurrent command limits. Monitoring is enabled; termination is disabled.
+# P4D 2026.2 or later also offers the group attribute MaxCommands.
+# THE ORDER OF THE GROUPS IS IMPORTANT - the first match wins, so more specific patterns should come first (e.g. service users should be first)
+# Zero means no limit.
+# Running, idle and terminating entries count, including commands outside candidate_cmds.
+# Only running or idle entries matching candidate_cmds can be terminated; blank matches all commands.
+cmdlimits:
+  enabled: true
+  enforce_kills: false
+  candidate_cmds: "annotate|changes|changelists|describe|diff|diff2|filelog|files|fstat|grep|integrated|interchanges|istat|opened|print|sync|transmit|IDLE"
+  groups:
+  - description: "Service users"
+    users: "^svc_"
+    user_max_cmds: 0
+  - description: "Other users"
+    users: ".*"
+    user_max_cmds: 500
+
+EOF
+    fi
+
     # Now add section for parse_journal if not present - whether to parse P4JOURNAL in the background 
     # and emit p4_journal_records_count metrics
     if ! grep -qE '^[[:space:]]*#?[[:space:]]*parse_journal:' "$p4metrics_config_file"; then
@@ -815,7 +839,7 @@ EOF
         cat << EOF >> "$p4metrics_config_file"
 
 # ----------------------
-# notifications: Optional outbound alerts for OOM kill candidates and actual kills.
+# notifications: Optional outbound alerts for limit kill candidates and actual kills.
 # Set mode to "bot" to use chat.postMessage; otherwise use an incoming webhook.
 notifications:
   cooldown_seconds: 300  # Per alert type and delivery route; 0 disables rate limiting.

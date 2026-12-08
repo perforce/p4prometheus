@@ -43,6 +43,23 @@ type MemLimits struct {
 	Groups          []MemLimitGroup `yaml:"groups"`         // Ordered list of user groups with limits
 }
 
+// CmdLimitGroup defines a per-user command count limit.
+type CmdLimitGroup struct {
+	Description string         `yaml:"description"`
+	Users       string         `yaml:"users"`
+	ReUsers     *regexp.Regexp `yaml:"-"`
+	UserMaxCmds int            `yaml:"user_max_cmds"`
+}
+
+// CmdLimits defines command count monitoring and enforcement.
+type CmdLimits struct {
+	CandidateCmds   string          `yaml:"candidate_cmds"`
+	ReCandidateCmds *regexp.Regexp  `yaml:"-"`
+	Enabled         bool            `yaml:"enabled"`
+	EnforceKills    bool            `yaml:"enforce_kills"`
+	Groups          []CmdLimitGroup `yaml:"groups"`
+}
+
 // SlackConfig stores Slack notification settings for alerts.
 type SlackConfig struct {
 	Enabled       bool   `yaml:"enabled"`
@@ -104,6 +121,7 @@ type Config struct {
 	MonitorIgnoreRe      *regexp.Regexp     `yaml:"-"`              // Compiled regex for monitor_ignore - not set from YAML
 	MonitorGroups        []MonitorGroup     `yaml:"monitor_groups"` // Array of command groups - each with a regex pattern to match commands and a label value to use for those commands (see SampleConfig for details)
 	MemLimits            *MemLimits         `yaml:"memlimits"`      // Optional memory limit monitoring/enforcement configuration
+	CmdLimits            *CmdLimits         `yaml:"cmdlimits"`      // Optional per-user command count limits
 	Notifications        NotificationConfig `yaml:"notifications"`  // Optional alert notifications (Slack/Teams etc.)
 }
 
@@ -313,13 +331,32 @@ memlimits:
     user_cumulative_max_value:      
 
 # ----------------------
+# cmdlimits: Optional per-user concurrent command limits. Monitoring is enabled in this sample; termination is disabled.
+# P4D 2026.2 or later also offers the group attribute MaxCommands.
+# THE ORDER OF THE GROUPS IS IMPORTANT - the first match wins, so more specific patterns should come first (e.g. service users should be first)
+# Zero means no limit.
+# Running, idle and terminating entries count, including commands outside candidate_cmds.
+# Only running or idle entries matching candidate_cmds can be terminated; blank matches all commands.
+cmdlimits:
+  enabled: true
+  enforce_kills: false
+  candidate_cmds: "annotate|changes|changelists|describe|diff|diff2|filelog|files|fstat|grep|integrated|interchanges|istat|opened|print|sync|transmit|IDLE"
+  groups:
+  - description: "Service users"
+    users: "^svc_"
+    user_max_cmds: 0
+  - description: "Other users"
+    users: ".*"
+    user_max_cmds: 500
+
+# ----------------------
 # parse_journal: true/false - Whether to parse active P4JOURNAL in the background
 # Normally this should be set to true to output p4_journal_records_count metrics.
 # Set to false if you want to disable journal tailing/parsing completely.
 parse_journal:   true
 
 # ----------------------
-# notifications: Optional outbound alerts for OOM kill candidates and actual kills.
+# notifications: Optional outbound alerts for limit kill candidates and actual kills.
 # Set mode to "bot" to use chat.postMessage; otherwise use an incoming webhook.
 notifications:
   cooldown_seconds: 300  # Per alert type and delivery route; 0 disables rate limiting.
@@ -548,7 +585,6 @@ func (c *Config) validate() error {
 	if c.Notifications.CooldownSeconds < 0 {
 		return fmt.Errorf("notifications.cooldown_seconds must be non-negative")
 	}
-	// Validate memlimits
 	if c.Notifications.Slack.Mode != "" {
 		slackMode := strings.ToLower(strings.TrimSpace(c.Notifications.Slack.Mode))
 		if slackMode != "webhook" && slackMode != "bot" {
@@ -589,6 +625,30 @@ func (c *Config) validate() error {
 				if ml.Groups[i].UserCumulativeMaxValueInt, err = ConvertToBytes(g.UserCumulativeMaxValue); err != nil {
 					return fmt.Errorf("memlimits.groups[%d]: invalid user_cumulative_max_value %q: %v", i, g.UserCumulativeMaxValue, err)
 				}
+			}
+		}
+	}
+	if c.CmdLimits != nil {
+		cl := c.CmdLimits
+		if cl.CandidateCmds != "" {
+			re, err := regexp.Compile(cl.CandidateCmds)
+			if err != nil {
+				return fmt.Errorf("cmdlimits.candidate_cmds: failed to parse %q as a regex: %w", cl.CandidateCmds, err)
+			}
+			cl.ReCandidateCmds = re
+		}
+		for i := range cl.Groups {
+			g := &cl.Groups[i]
+			if g.Users == "" {
+				return fmt.Errorf("cmdlimits.groups[%d]: users cannot be empty", i)
+			}
+			re, err := regexp.Compile(g.Users)
+			if err != nil {
+				return fmt.Errorf("cmdlimits.groups[%d]: failed to parse users %q as a regex: %w", i, g.Users, err)
+			}
+			g.ReUsers = re
+			if g.UserMaxCmds < 0 {
+				return fmt.Errorf("cmdlimits.groups[%d]: user_max_cmds must be non-negative", i)
 			}
 		}
 	}

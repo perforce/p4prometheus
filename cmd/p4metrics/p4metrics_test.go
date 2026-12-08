@@ -748,6 +748,28 @@ p4_filesys_min{filesys="TEMP"} 524288000
 	assert.Equal(t, expString, buf)
 }
 
+func TestP4MetricsServerMaxCommands(t *testing.T) {
+	cfg := config.Config{}
+	initLogger()
+	env := map[string]string{}
+	p4m := newP4MonitorMetrics(&cfg, &env, tlogger)
+	p4m.parseServerMaxCommands([]string{
+		"server.maxcommands=100 (configure)",
+		"server.maxcommands=200 (default)",
+	})
+	expected := metricValues{
+		{name: "p4_server_maxcommands", value: "100"},
+	}
+	compareMetricValues(t, expected, p4m.metrics)
+
+	p4m = newP4MonitorMetrics(&cfg, &env, tlogger)
+	p4m.parseServerMaxCommands([]string{"server.maxcommands=200 (default)"})
+	expected = metricValues{
+		{name: "p4_server_maxcommands", value: "200"},
+	}
+	compareMetricValues(t, expected, p4m.metrics)
+}
+
 func TestScanDirectoryContents(t *testing.T) {
 	directory := t.TempDir()
 	now := time.Date(2026, time.October, 5, 12, 0, 0, 0, time.UTC)

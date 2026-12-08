@@ -35,10 +35,14 @@ the session log of 2026-12-01).
   (use `install_p4prom.sh` for P4 Servers). Layouts with a read-only
   root filesystem are not supported.
 - Tested with outbound traffic blocked on Rocky 8.10 (monitoring server and
-  P4 Server) and Ubuntu 24.04 (P4 Server).
+  P4 Server) and Ubuntu 24.04 (monitoring server and P4 Server).
 
 ### Bug Fixes
 
+- `install_p4prom.sh --local-tarballs-dir` no longer deletes the staged
+  `monitor_locks.py` and `p4monitor_locks.sh` when it is run from the
+  directory they are installed into (where `check_for_updates.sh` puts the
+  scripts), which made the air-gapped install fail.
 - `update_prom_graf.sh` now reloads Prometheus with SIGHUP. The Prometheus
   unit has no `ExecReload`, so `systemctl reload prometheus` always failed and
   updated alerting rules were not applied until a restart.

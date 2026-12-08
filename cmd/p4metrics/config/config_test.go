@@ -52,6 +52,32 @@ func TestValidConfig(t *testing.T) {
 	}
 }
 
+func TestCmdLimitsConfig(t *testing.T) {
+	cfg := loadOrFail(t, defaultConfig+`
+cmdlimits:
+  enabled: true
+  candidate_cmds: "sync|IDLE"
+  groups:
+  - description: "users"
+    users: "^alice$"
+    user_max_cmds: 2
+`)
+	if cfg.CmdLimits == nil || !cfg.CmdLimits.Enabled || cfg.CmdLimits.EnforceKills ||
+		!cfg.CmdLimits.ReCandidateCmds.MatchString("sync") ||
+		!cfg.CmdLimits.Groups[0].ReUsers.MatchString("alice") || cfg.CmdLimits.Groups[0].UserMaxCmds != 2 {
+		t.Fatalf("unexpected cmdlimits: %+v", cfg.CmdLimits)
+	}
+	for _, invalid := range []string{
+		"candidate_cmds: '['",
+		"groups:\n  - users: ''",
+		"groups:\n  - users: '['",
+		"groups:\n  - users: '.*'\n    user_max_cmds: -1",
+		"groups:\n  - users: '.*'\n    user_max_cmds: invalid",
+	} {
+		ensureFail(t, defaultConfig+"\ncmdlimits:\n  "+invalid+"\n", invalid)
+	}
+}
+
 func TestCmdsByProgConfig(t *testing.T) {
 	for _, test := range []struct {
 		settings string

@@ -6,6 +6,7 @@
 *.log
 *.out
 p4prometheus
+p4proxyprometheus
 testmon/
 go.work.sum
 misc/
