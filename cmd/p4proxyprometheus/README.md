@@ -21,23 +21,31 @@ from its current contents; leave it `false` for ordinary continuous operation.
 ## Configuration and running
 
 On Linux with systemd, the repository provides installers for a single proxy
-collector and node_exporter. Run as root using a release that contains the
-`p4proxyprometheus` assets:
+collector and node_exporter. Run as root:
 
 ```bash
-sudo ./scripts/install_p4proxyprom.sh --version <version> --instance 1 \
-  --p4p-log /p4/1/logs/p4p.log -u perforce
-sudo ./scripts/update_p4proxyprom.sh --version <new-version>
+sudo ./scripts/install_p4proxyprom.sh 1
+sudo ./scripts/update_p4proxyprom.sh
 ```
 
-The scripts require `p4prom_common.sh` alongside them. The installer refuses
-to replace existing proxy or node_exporter services. It defaults to
-`/var/metrics` for the textfile collector and `/etc/p4prometheus` for config;
-use `-m`, `-c`, and `-b` for custom paths. Custom metrics and binary directories
+The scripts require `p4prom_common.sh` alongside them. The default release is
+`0.12.0`; use `--version` (without a leading `v`) to select another release.
+The proxy log defaults to `/p4/<instance>/logs/p4p.log`; override it with
+`--p4p-log`. The OS user defaults to `perforce`.
+
+The installer refuses to replace an existing proxy service or configuration.
+If node_exporter is already running, it is reused without changing its service
+or binary. The installer reads its running arguments to find the textfile
+directory; if several are configured, select one with `-m`. The proxy user
+must be able to write there and node_exporter's user must be able to read it.
+If the directory or collector cannot be determined, installation stops.
+Otherwise a new node_exporter is installed with `/var/metrics` as its default
+textfile directory. The configuration defaults to `/etc/p4prometheus`; use
+`-m`, `-c`, and `-b` for custom paths. Custom metrics and binary directories
 must already exist. For a custom configuration directory, pass `-c` again on
 updates. Both scripts accept `--local-tarballs-dir` for air-gapped installs;
 run either with `--help` for the expected asset names. The updater preserves
-the YAML and systemd units.
+the YAML and systemd units and never modifies a reused node_exporter.
 
 Copy and edit [p4proxyprometheus.yaml](./p4proxyprometheus.yaml), ensuring
 that `metrics_output` is in the directory configured for node_exporter's

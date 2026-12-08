@@ -68,11 +68,10 @@ For a combined Helix Core + Swarm (or other monitored application) host:
 - Ensure the `node_exporter` `--collector.textfile.directories` value covers metrics written by any other locally-run application (this project only writes p4prometheus/p4metrics `.prom` files, so metrics from Swarm, etc. would require their own textfile-collector export mechanism configured separately).
 - Run `update_p4prom.sh` for upgrades on this host; do not additionally run `update_node.sh`.
 
-The proxy installer also installs and manages `node_exporter`; it refuses to
-overwrite an existing node_exporter or proxy service or binary. On a
-combined-role host with an existing node_exporter, configure
-`p4proxyprometheus` manually to write to its existing textfile directory
-instead. See link:../cmd/p4proxyprometheus/README.md[proxy collector instructions].
+The proxy installer reuses a running `node_exporter` without changing it,
+using its configured textfile directory. If several directories are configured,
+select one with `-m`. It refuses to overwrite an existing proxy service or
+configuration. See link:../cmd/p4proxyprometheus/README.md[proxy collector instructions].
 
 == Automated Installation
 
@@ -115,33 +114,35 @@ On a Linux host running systemd, download
 link:../scripts/install_p4proxyprom.sh[install_p4proxyprom.sh],
 link:../scripts/update_p4proxyprom.sh[update_p4proxyprom.sh], and
 link:../scripts/p4prom_common.sh[p4prom_common.sh] into the same directory.
-The installer supports one proxy per host. Use a release that includes the
-`p4proxyprometheus` assets, and replace the example version and log path:
+The installer supports one proxy per host. The default release is `0.12.0`
+and the default log path is `/p4/<instance>/logs/p4p.log`. Both can be
+overridden with `--version` and `--p4p-log`:
 
 [source,bash]
 ----
-VERSION=0.0.0 # replace with the release version, without the leading v
-sudo ./install_p4proxyprom.sh --version "$VERSION" --instance 1 \
-  --p4p-log /p4/1/logs/p4p.log -u perforce
+sudo ./install_p4proxyprom.sh 1
 ----
 
 The specified OS user must be able to read the proxy log and write the metrics
 directory. The installer writes `p4proxyprometheus.yaml` under
 `/etc/p4prometheus`, installs binaries under `/usr/local/bin`, and configures
-node_exporter to read `/var/metrics`. Use `-c`, `-b`, or `-m` to change those
-paths; custom binary and metrics directories must already exist and be writable.
+node_exporter to read `/var/metrics` when it installs a new one. An existing
+running node_exporter is preserved and its textfile directory reused; if it
+has multiple directories, select one using `-m`. Use `-c`, `-b`, or `-m` to
+change paths; custom binary and metrics directories must already exist and be writable.
 The proxy output is named `p4_proxy-<instance>.prom`. Edit the generated YAML
 as needed, then restart `p4proxyprometheus`.
 
-To update, use a release containing the proxy assets:
+To update, the script defaults to release `0.12.0`; optionally select another
+release containing the proxy assets:
 
 [source,bash]
 ----
-VERSION=0.0.0 # replace with the new release version
-sudo ./update_p4proxyprom.sh --version "$VERSION"
+sudo ./update_p4proxyprom.sh
 ----
 
-The updater preserves the YAML and systemd units. It reads paths from
+The updater preserves the YAML and systemd units and does not modify a reused
+node_exporter. It reads paths from
 `/etc/p4prometheus/p4proxyprom_install.env`; if `-c` was used during
 installation, pass the same `-c` directory to the updater. Run either script
 with `--help` for all options.
@@ -314,15 +315,16 @@ Download the required GitHub release assets on a connected machine, transfer the
 ----
 sudo ./install_prom_graf.sh -d /data --local-tarballs-dir /opt/installers
 sudo ./install_p4prom.sh --local-tarballs-dir /opt/installers
-sudo ./install_p4proxyprom.sh --version "$VERSION" --instance 1 \
-  --p4p-log /p4/1/logs/p4p.log --local-tarballs-dir /opt/installers
+sudo ./install_p4proxyprom.sh 1 --local-tarballs-dir /opt/installers
 ----
 
 `p4prom_common.sh` must be pre-staged alongside the scripts on an air-gapped
 host. The proxy updater also requires `install_p4proxyprom.sh` alongside it.
 For the proxy scripts, stage `p4proxyprometheus.linux-<arch>.gz` from the
-selected project release and `node_exporter-1.12.1.linux-<arch>.tar.gz` from
-the node_exporter release, with `<arch>` set to `amd64` or `arm64`.
+selected project release. When installing or updating a managed node_exporter,
+also stage `node_exporter-1.12.1.linux-<arch>.tar.gz` from its release; it is
+not needed when reusing an existing node_exporter. Set `<arch>` to `amd64` or
+`arm64`.
 
 === Install State and Fleet Configuration
 
