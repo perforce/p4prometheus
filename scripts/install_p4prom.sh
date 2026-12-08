@@ -404,7 +404,6 @@ install_monitor_locks () {
     cd "$bin_dir" || bail "Failed to cd to $bin_dir"
     ensure_jq
     for scriptname in monitor_locks.py p4monitor_locks.sh; do
-        [[ -f "$scriptname" ]] && rm "$scriptname"
         fetch_repo_script "$scriptname" "$bin_dir"
         chmod 755 "$scriptname"
         chown "$OSUSER:$OSGROUP" "$scriptname"
