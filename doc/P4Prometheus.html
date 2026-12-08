@@ -443,7 +443,7 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <span id="author" class="author">Perforce Professional Services</span><br>
 <span id="email" class="email"><a href="mailto:consulting@perforce.com">consulting@perforce.com</a></span><br>
 <span id="revnumber">version v2026.1,</span>
-<span id="revdate">2026-11-27</span>
+<span id="revdate">2026-12-08</span>
 </div>
 <div id="toc" class="toc">
 <div id="toctitle">Table of Contents</div>
@@ -696,7 +696,7 @@ corresponding label is <code>(unknown)</code>. Counters reset when the collector
 <div class="sect2">
 <h3 id="_p4metrics_metrics">5.2. p4metrics Metrics</h3>
 <div class="paragraph">
-<p><code>p4metrics</code> replaces the legacy <code>monitor_metrics.sh</code> metrics while retaining compatible names and labels. It reports active processes, memory, server identity and uptime, replication, journal/log rotation, license state, SDP job results, Swarm status, and optional memory-limit enforcement.</p>
+<p><code>p4metrics</code> replaces the legacy <code>monitor_metrics.sh</code> metrics while retaining compatible names and labels. It reports active processes, memory, server identity and uptime, replication, journal/log rotation, license state, SDP job results, Swarm status, and optional memory and command-limit enforcement.</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -719,12 +719,16 @@ corresponding label is <code>(unknown)</code>. Counters reset when the collector
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_active_memory_by_cmd</code>, <code>p4_active_memory_by_user</code>, <code>p4_memlimit_kill_candidates</code>, <code>p4_memlimit_kills_total</code></p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Command limits</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_cmdlimit_kill_candidates</code>, <code>p4_cmdlimit_kills_total</code></p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Replication</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_pull_queue_total</code>, <code>p4_pull_replica_lag</code>, <code>p4_pull_replication_error</code></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Server and license</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_server_uptime</code>, <code>p4_p4d_build_info</code>, <code>p4_license_expires</code>, <code>p4_licensed_user_count</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_server_uptime</code>, <code>p4_server_maxcommands</code>, <code>p4_p4d_build_info</code>, <code>p4_license_expires</code>, <code>p4_licensed_user_count</code></p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">SDP jobs and logs</p></td>
@@ -740,6 +744,14 @@ corresponding label is <code>(unknown)</code>. Counters reset when the collector
 <p><code>p4_monitor_by_prog{prog}</code> counts monitor-table entries by client program. The
 text " (brokered)" is removed from program names. It is enabled by default;
 set <code>cmds_by_prog: false</code> in the p4metrics configuration to disable it.</p>
+</div>
+<div class="paragraph">
+<p>When <code>cmdlimits</code> is enabled, <code>p4_cmdlimit_kill_candidates</code> is a gauge of
+currently selected candidates, and <code>p4_cmdlimit_kills_total</code> counts successful
+termination requests, including dry runs. Enforcement is opt-in. P4D 2026.2 or
+later also offers the group attribute <code>MaxCommands</code>. See the
+<a href="../cmd/p4metrics/README.md#command-limits-configuration">p4metrics command limits documentation</a>
+for ordering, notifications, and interactions with memory limits.</p>
 </div>
 </div>
 <div class="sect2">
@@ -935,6 +947,14 @@ names are generated from keys returned by <code>p4d --show-realtime</code>; the
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_cmd_user_detail_cumulative_seconds</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">The total in seconds (by user and cmd)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_cmdlimit_kill_candidates</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of command limit termination candidates in the current monitor snapshot</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_cmdlimit_kills_total</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Total successful command limit termination requests</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_cmds_fatal_errors</code></p></td>
@@ -1489,6 +1509,10 @@ names are generated from keys returned by <code>p4d --show-realtime</code>; the
 <td class="tableblock halign-left valign-top"><p class="tableblock">P4D Server uptime (seconds)</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_server_maxcommands</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Configured maximum number of commands for the server (<code>server.maxcommands</code>)</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_ssl_cert_expires</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">P4D SSL certificate expiry epoch seconds</p></td>
 </tr>
@@ -1568,7 +1592,7 @@ names are generated from keys returned by <code>p4d --show-realtime</code>; the
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-11-27 16:49:07 UTC
+Last updated 2026-12-08 13:46:46 UTC
 </div>
 </div>
 </body>

@@ -25,6 +25,7 @@ func TestInstallerP4MetricsConfig(t *testing.T) {
 		{name: "new install"},
 		{name: "upgrade", existing: defaultConfig},
 		{name: "commented example", existing: defaultConfig + "\n# license_updates:\n#   mode: every_update\n"},
+		{name: "commented command limits", existing: defaultConfig + "\n# cmdlimits:\n#   enabled: true\n"},
 		{name: "preserve custom schedule", existing: defaultConfig + `
 license_updates:
   mode: scheduled
@@ -39,6 +40,11 @@ memlimits:
     users: ".*"
     cmd_max_percentage: 25%
     user_cumulative_max_percentage: 35%
+cmdlimits:
+  enabled: true
+  groups:
+  - users: ".*"
+    user_max_cmds: 25
 `},
 		{name: "preserve disabled", existing: defaultConfig + "\nlicense_updates:\n  mode: disabled\n"},
 		{name: "preserve every update", existing: defaultConfig + "\nlicense_updates:\n  mode: every_update\n"},
@@ -86,6 +92,7 @@ write_or_update_p4metrics_config_file
 			}
 			wantLicense := sample.LicenseUpdates
 			wantMemlimits := sample.MemLimits
+			wantCmdlimits := sample.CmdLimits
 			if test.existing != "" {
 				existing := loadOrFail(t, test.existing)
 				if strings.Contains(test.existing, "\nlicense_updates:") {
@@ -94,12 +101,18 @@ write_or_update_p4metrics_config_file
 				if existing.MemLimits != nil {
 					wantMemlimits = existing.MemLimits
 				}
+				if existing.CmdLimits != nil {
+					wantCmdlimits = existing.CmdLimits
+				}
 			}
 			if !reflect.DeepEqual(cfg.LicenseUpdates, wantLicense) {
 				t.Errorf("license settings: got %+v, want %+v", cfg.LicenseUpdates, wantLicense)
 			}
 			if !reflect.DeepEqual(cfg.MemLimits, wantMemlimits) {
 				t.Errorf("memory settings: got %+v, want %+v", cfg.MemLimits, wantMemlimits)
+			}
+			if !reflect.DeepEqual(cfg.CmdLimits, wantCmdlimits) {
+				t.Errorf("command settings: got %+v, want %+v", cfg.CmdLimits, wantCmdlimits)
 			}
 			if !reflect.DeepEqual(cfg.Notifications, sample.Notifications) {
 				t.Errorf("notification settings differ from sample")

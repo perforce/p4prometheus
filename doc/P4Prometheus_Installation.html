@@ -685,11 +685,10 @@ Only <code>node_exporter</code> runs on "other monitored server" hosts; there is
 </ul>
 </div>
 <div class="paragraph">
-<p>The proxy installer also installs and manages <code>node_exporter</code>; it refuses to
-overwrite an existing node_exporter or proxy service or binary. On a
-combined-role host with an existing node_exporter, configure
-<code>p4proxyprometheus</code> manually to write to its existing textfile directory
-instead. See <a href="../cmd/p4proxyprometheus/README.md">proxy collector instructions</a>.</p>
+<p>The proxy installer reuses a running <code>node_exporter</code> without changing it,
+using its configured textfile directory. If several directories are configured,
+select one with <code>-m</code>. It refuses to overwrite an existing proxy service or
+configuration. See <a href="../cmd/p4proxyprometheus/README.md">proxy collector instructions</a>.</p>
 </div>
 </div>
 </div>
@@ -742,36 +741,38 @@ chmod +x install_p4prom.sh
 <a href="../scripts/install_p4proxyprom.sh">install_p4proxyprom.sh</a>,
 <a href="../scripts/update_p4proxyprom.sh">update_p4proxyprom.sh</a>, and
 <a href="../scripts/p4prom_common.sh">p4prom_common.sh</a> into the same directory.
-The installer supports one proxy per host. Use a release that includes the
-<code>p4proxyprometheus</code> assets, and replace the example version and log path:</p>
+The installer supports one proxy per host. The default release is <code>0.12.0</code>
+and the default log path is <code>/p4/&lt;instance&gt;/logs/p4p.log</code>. Both can be
+overridden with <code>--version</code> and <code>--p4p-log</code>:</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlight"><code class="language-bash" data-lang="bash">VERSION=0.0.0 # replace with the release version, without the leading v
-sudo ./install_p4proxyprom.sh --version "$VERSION" --instance 1 \
-  --p4p-log /p4/1/logs/p4p.log -u perforce</code></pre>
+<pre class="highlight"><code class="language-bash" data-lang="bash">sudo ./install_p4proxyprom.sh 1</code></pre>
 </div>
 </div>
 <div class="paragraph">
 <p>The specified OS user must be able to read the proxy log and write the metrics
 directory. The installer writes <code>p4proxyprometheus.yaml</code> under
 <code>/etc/p4prometheus</code>, installs binaries under <code>/usr/local/bin</code>, and configures
-node_exporter to read <code>/var/metrics</code>. Use <code>-c</code>, <code>-b</code>, or <code>-m</code> to change those
-paths; custom binary and metrics directories must already exist and be writable.
+node_exporter to read <code>/var/metrics</code> when it installs a new one. An existing
+running node_exporter is preserved and its textfile directory reused; if it
+has multiple directories, select one using <code>-m</code>. Use <code>-c</code>, <code>-b</code>, or <code>-m</code> to
+change paths; custom binary and metrics directories must already exist and be writable.
 The proxy output is named <code>p4_proxy-&lt;instance&gt;.prom</code>. Edit the generated YAML
 as needed, then restart <code>p4proxyprometheus</code>.</p>
 </div>
 <div class="paragraph">
-<p>To update, use a release containing the proxy assets:</p>
+<p>To update, the script defaults to release <code>0.12.0</code>; optionally select another
+release containing the proxy assets:</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlight"><code class="language-bash" data-lang="bash">VERSION=0.0.0 # replace with the new release version
-sudo ./update_p4proxyprom.sh --version "$VERSION"</code></pre>
+<pre class="highlight"><code class="language-bash" data-lang="bash">sudo ./update_p4proxyprom.sh</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>The updater preserves the YAML and systemd units. It reads paths from
+<p>The updater preserves the YAML and systemd units and does not modify a reused
+node_exporter. It reads paths from
 <code>/etc/p4prometheus/p4proxyprom_install.env</code>; if <code>-c</code> was used during
 installation, pass the same <code>-c</code> directory to the updater. Run either script
 with <code>--help</code> for all options.</p>
@@ -1283,7 +1284,7 @@ sudo ./install_prom_graf.sh -target myp4server:9100 -target replica1:9100</code>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top" rowspan="2"><p class="tableblock">Helix Proxy servers (<code>install_p4proxyprom.sh</code>, <code>update_p4proxyprom.sh</code>)</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>node_exporter-1.12.1.linux-&lt;arch&gt;.tar.gz</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>node_exporter-1.12.1.linux-&lt;arch&gt;.tar.gz</code>, only when the installer installs or updates its own node_exporter (not needed when it reuses an existing one)</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4proxyprometheus.linux-&lt;arch&gt;.gz</code> from the selected P4Prometheus release, with <code>&lt;arch&gt;</code> set to <code>amd64</code> or <code>arm64</code></p></td>
@@ -2830,7 +2831,7 @@ Checking perforce_rules.yml
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-12-01 19:37:24 -0500
+Last updated 2026-12-08 17:21:27 -0500
 </div>
 </div>
 </body>

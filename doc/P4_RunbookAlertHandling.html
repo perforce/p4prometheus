@@ -483,13 +483,15 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <li><a href="#_severity_3_alerts">4. Severity 3 Alerts</a>
 <ul class="sectlevel2">
 <li><a href="#_p4_user_many_monitor_processes">4.1. P4 user has many monitor processes</a></li>
-<li><a href="#_checkpoint_not_taken">4.2. Checkpoint Not Taken</a></li>
-<li><a href="#_p4d_license_expiry">4.3. P4D license expiry</a></li>
-<li><a href="#_cpu_usage_high">4.4. CPU Usage High</a></li>
-<li><a href="#_app_memory_usage_high">4.5. App Memory Usage High</a></li>
-<li><a href="#_hx_diskspace_predicted_low">4.6. HX Diskspace Predicted Low</a></li>
-<li><a href="#_root_diskspace_predicted_low">4.7. Root Diskspace Predicted Low</a></li>
-<li><a href="#_diskspace_percentage_used_above_percentage_threshold">4.8. Diskspace Percentage Used Above Percentage Threshold</a></li>
+<li><a href="#_p4d_commands_near_maxcommands">4.2. P4D commands nearing server.maxcommands</a></li>
+<li><a href="#_p4d_many_idle_processes">4.3. P4D has many idle processes</a></li>
+<li><a href="#_checkpoint_not_taken">4.4. Checkpoint Not Taken</a></li>
+<li><a href="#_p4d_license_expiry">4.5. P4D license expiry</a></li>
+<li><a href="#_cpu_usage_high">4.6. CPU Usage High</a></li>
+<li><a href="#_app_memory_usage_high">4.7. App Memory Usage High</a></li>
+<li><a href="#_hx_diskspace_predicted_low">4.8. HX Diskspace Predicted Low</a></li>
+<li><a href="#_root_diskspace_predicted_low">4.9. Root Diskspace Predicted Low</a></li>
+<li><a href="#_diskspace_percentage_used_above_percentage_threshold">4.10. Diskspace Percentage Used Above Percentage Threshold</a></li>
 </ul>
 </li>
 <li><a href="#_severity_4_alerts">5. Severity 4 Alerts</a>
@@ -1686,7 +1688,35 @@ Never use <code>kill -9</code> on Perforce processes as it risks corrupting data
 </div>
 </div>
 <div class="sect2">
-<h3 id="_checkpoint_not_taken">4.2. Checkpoint Not Taken</h3>
+<h3 id="_p4d_commands_near_maxcommands">4.2. P4D commands nearing server.maxcommands</h3>
+<div class="paragraph">
+<p>Compare the total process count, including idle (<code>I</code>) processes,
+with <code>server.maxcommands</code> and
+inspect <code>p4 monitor show -ale</code>. Add site-specific investigation and escalation
+steps here. If <code>p4_server_maxcommands</code> is absent, the alert uses
+<code>rules.server_maxcommands_default</code> from <code>default-values.yml</code> (default 1000).</p>
+</div>
+<div class="paragraph">
+<div class="title">Resolution</div>
+<p>This can be a sign of automation tools or AI "running amok" and consuming excessive server resources.
+If the program consuming excessive resources can be identified (<code>p4 monitor show -ale</code>), investigate its source and rewrite/tweak it.</p>
+</div>
+<div class="paragraph">
+<p>IF you see <code>unknown</code> commands in the <code>Init()</code> state you may need to try and track back to the originating machine of these commands using TCP port information from the server logs or network monitoring tools such as <code>sudo ss -headmon</code>  cross referenced with <code>p4 monitor show -ale</code> output.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_p4d_many_idle_processes">4.3. P4D has many idle processes</h3>
+<div class="paragraph">
+<p>Similar to the previous alert, most likely this is caused by badly behaved automation tools or clients leaving idle connections open.</p>
+</div>
+<div class="paragraph">
+<div class="title">Resolution</div>
+<p>Inspect idle connections with <code>p4 monitor show -ale</code> and look to find out what is causing the problem.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_checkpoint_not_taken">4.4. Checkpoint Not Taken</h3>
 <div class="paragraph">
 <p>This alert indicates a checkpoint may not have been taken.</p>
 </div>
@@ -1734,7 +1764,7 @@ sudo systemctl status p4metrics</pre>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_p4d_license_expiry">4.3. P4D license expiry</h3>
+<h3 id="_p4d_license_expiry">4.5. P4D license expiry</h3>
 <div class="paragraph">
 <p>Validate the alert with Grafana and the server.</p>
 </div>
@@ -1744,7 +1774,7 @@ sudo systemctl status p4metrics</pre>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_cpu_usage_high">4.4. CPU Usage High</h3>
+<h3 id="_cpu_usage_high">4.6. CPU Usage High</h3>
 <div class="ulist">
 <ul>
 <li>
@@ -1784,7 +1814,7 @@ sudo systemctl status p4metrics</pre>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_app_memory_usage_high">4.5. App Memory Usage High</h3>
+<h3 id="_app_memory_usage_high">4.7. App Memory Usage High</h3>
 <div class="ulist">
 <ul>
 <li>
@@ -1837,7 +1867,7 @@ sudo setcap CAP_SYS_RESOURCE=+ep $(readlink -f /p4/common/bin/p4d_1_bin)
 </div>
 </div>
 <div class="sect2">
-<h3 id="_hx_diskspace_predicted_low">4.6. HX Diskspace Predicted Low</h3>
+<h3 id="_hx_diskspace_predicted_low">4.8. HX Diskspace Predicted Low</h3>
 <div class="paragraph">
 <p>Verify in Grafana and also on the server. These alerts may be overly cautious, so the algorithm may need to be adjusted to make it less sensitive.</p>
 </div>
@@ -1851,7 +1881,7 @@ sudo setcap CAP_SYS_RESOURCE=+ep $(readlink -f /p4/common/bin/p4d_1_bin)
 </div>
 </div>
 <div class="sect2">
-<h3 id="_root_diskspace_predicted_low">4.7. Root Diskspace Predicted Low</h3>
+<h3 id="_root_diskspace_predicted_low">4.9. Root Diskspace Predicted Low</h3>
 <div class="paragraph">
 <p>Verify in Grafana and also on the server. These alerts are usually incorrect, so the algorithm may need to be adjusted.</p>
 </div>
@@ -1865,7 +1895,7 @@ sudo setcap CAP_SYS_RESOURCE=+ep $(readlink -f /p4/common/bin/p4d_1_bin)
 </div>
 </div>
 <div class="sect2">
-<h3 id="_diskspace_percentage_used_above_percentage_threshold">4.8. Diskspace Percentage Used Above Percentage Threshold</h3>
+<h3 id="_diskspace_percentage_used_above_percentage_threshold">4.10. Diskspace Percentage Used Above Percentage Threshold</h3>
 <div class="paragraph">
 <p>This alert indicates disk space usage has crossed a threshold over time.</p>
 </div>
@@ -1932,7 +1962,7 @@ df -Th | grep /dev/nev      # limit usage to just</code></pre>
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-11-27 16:03:40 UTC
+Last updated 2026-12-08 14:21:36 UTC
 </div>
 </div>
 </body>

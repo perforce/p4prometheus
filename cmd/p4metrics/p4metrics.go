@@ -763,9 +763,10 @@ type P4MonitorMetrics struct {
 	metrics                []metricStruct
 	errTailer              *fswatcher.FileTailer
 	journalTailer          *fswatcher.FileTailer
-	memReader              MemReader         // Interface for reading process memory (Linux /proc)
-	memlimitKillCandidates int               // Cumulative count of processes that would be killed by memlimit enforcement (if enabled)
-	memlimitKillCount      int               // Cumulative count of processes actually killed by memlimit enforcement
+	memReader              MemReader // Interface for reading process memory (Linux /proc)
+	memlimitKillCandidates int       // Cumulative count of processes that would be killed by memlimit enforcement (if enabled)
+	memlimitKillCount      int       // Cumulative count of processes actually killed by memlimit enforcement
+	cmdlimitKillCount      int
 	terminator             ProcessTerminator // Interface for terminating processes
 	vmAlertURL             string
 	vmAlertUsername        string
@@ -1859,8 +1860,36 @@ func (p4m *P4MonitorMetrics) parseFilesys(values []string) {
 	}
 }
 
+func (p4m *P4MonitorMetrics) parseServerMaxCommands(values []string) {
+	reConfig := regexp.MustCompile(`\S+=(\S+) \(\S+\)`)
+	configuredValue := ""
+	defaultValue := ""
+	for _, v := range values {
+		if !strings.HasPrefix(v, "server.maxcommands=") {
+			continue
+		}
+		if strings.Contains(v, "(configure)") {
+			configuredValue = reConfig.ReplaceAllString(v, "$1")
+		} else if strings.Contains(v, "(default)") {
+			defaultValue = reConfig.ReplaceAllString(v, "$1")
+		}
+	}
+	value := configuredValue
+	if value == "" {
+		value = defaultValue
+	}
+	if value != "" {
+		p4m.metrics = append(p4m.metrics, metricStruct{
+			name:  "p4_server_maxcommands",
+			help:  "Configured maximum number of commands for the server",
+			mtype: "gauge",
+			value: value,
+		})
+	}
+}
+
 func (p4m *P4MonitorMetrics) monitorFilesys() {
-	// Log current filesys.*.min settings
+	// Log current filesys.*.min and server.maxcommands settings
 	p4m.startMonitor("monitorFilesys", "p4_filesys")
 	defer p4m.completeMonitor()
 	// p4 configure show can give 2 values, or just the (default)
@@ -1877,8 +1906,15 @@ func (p4m *P4MonitorMetrics) monitorFilesys() {
 		}
 		configValues = append(configValues, vals...)
 	}
+	p4cmd, errbuf, p := p4m.newP4CmdPipe("configure show server.maxcommands")
+	vals, err := p.Exec(p4cmd).Slice()
+	if err != nil {
+		p4m.handleP4Error("Error running %s: %v, err:%q", p4cmd, err, errbuf)
+	}
+	configValues = append(configValues, vals...)
 	p4m.logger.Debugf("Filesys config values: %q", configValues)
 	p4m.parseFilesys(configValues)
+	p4m.parseServerMaxCommands(configValues)
 	p4m.writeMetricsFile()
 }
 
@@ -2400,7 +2436,7 @@ func (p4m *P4MonitorMetrics) oomNotificationCoolingDown(route, kind string, now 
 	}
 	last, sent := p4m.oomNotificationTimes[route+"/"+kind]
 	if sent && now.Sub(last).Seconds() < float64(p4m.config.Notifications.CooldownSeconds) {
-		p4m.logger.Debugf("OOM %s notification cooldown active for %s alert", route, kind)
+		p4m.logger.Debugf("%s notification cooldown active for %s alert", route, kind)
 		return true
 	}
 	return false
@@ -2414,17 +2450,20 @@ func (p4m *P4MonitorMetrics) recordOOMNotification(route, kind string) {
 }
 
 func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []KillAction) {
-	if p4m == nil || p4m.config == nil || !p4m.config.Notifications.Slack.Enabled {
-		return
-	}
 	if len(actions) == 0 {
 		return
 	}
-	if p4m.oomNotificationCoolingDown("slack", kind, time.Now()) {
+	p4m.sendLimitSlackNotification(kind, "OOM", p4m.buildOOMSlackMessage(kind, actions))
+}
+
+func (p4m *P4MonitorMetrics) sendLimitSlackNotification(kind, label, msg string) {
+	if p4m == nil || p4m.config == nil || !p4m.config.Notifications.Slack.Enabled {
 		return
 	}
-	msg := p4m.buildOOMSlackMessage(kind, actions)
 	if msg == "" {
+		return
+	}
+	if p4m.oomNotificationCoolingDown("slack", kind, time.Now()) {
 		return
 	}
 	slackCfg := p4m.config.Notifications.Slack
@@ -2438,7 +2477,7 @@ func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []Kil
 	var header map[string]string
 	if slackMode == "bot" {
 		if strings.TrimSpace(slackCfg.BotToken) == "" || strings.TrimSpace(slackCfg.ChannelID) == "" {
-			p4m.logger.Warn("Slack bot mode enabled but bot_token/channel_id are not configured for OOM alerts")
+			p4m.logger.Warnf("Slack bot mode enabled but bot_token/channel_id are not configured for %s alerts", label)
 			return
 		}
 		url = "https://slack.com/api/chat.postMessage"
@@ -2449,7 +2488,7 @@ func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []Kil
 		header = map[string]string{"Authorization": "Bearer " + slackCfg.BotToken, "Content-Type": "application/json"}
 	} else {
 		if strings.TrimSpace(slackCfg.WebhookURL) == "" {
-			p4m.logger.Warn("Slack webhook URL not configured for OOM alerts")
+			p4m.logger.Warnf("Slack webhook URL not configured for %s alerts", label)
 			return
 		}
 		url = slackCfg.WebhookURL
@@ -2457,13 +2496,13 @@ func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []Kil
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		p4m.logger.Warnf("Failed to marshal OOM Slack payload: %v", err)
+		p4m.logger.Warnf("Failed to marshal %s Slack payload: %v", label, err)
 		return
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		p4m.logger.Warnf("Failed to create OOM Slack request: %v", err)
+		p4m.logger.Warnf("Failed to create %s Slack request: %v", label, err)
 		return
 	}
 	for k, v := range header {
@@ -2471,12 +2510,12 @@ func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []Kil
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		p4m.logger.Warnf("Failed to send OOM Slack notification: %v", err)
+		p4m.logger.Warnf("Failed to send %s Slack notification: %v", label, err)
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		p4m.logger.Warnf("OOM Slack notification failed with HTTP %d", resp.StatusCode)
+		p4m.logger.Warnf("%s Slack notification failed with HTTP %d", label, resp.StatusCode)
 		return
 	}
 	if slackMode == "bot" {
@@ -2485,23 +2524,20 @@ func (p4m *P4MonitorMetrics) sendOOMSlackNotification(kind string, actions []Kil
 			Error string `json:"error"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-			p4m.logger.Warnf("Failed to decode OOM Slack response: %v", err)
+			p4m.logger.Warnf("Failed to decode %s Slack response: %v", label, err)
 			return
 		}
 		if !result.OK {
-			p4m.logger.Warnf("OOM Slack notification failed: %s", result.Error)
+			p4m.logger.Warnf("%s Slack notification failed: %s", label, result.Error)
 			return
 		}
 	}
 	p4m.recordOOMNotification("slack", kind)
-	p4m.logger.Infof("OOM Slack notification sent for %s alert", kind)
+	p4m.logger.Infof("%s Slack notification sent for %s alert", label, kind)
 }
 
 func (p4m *P4MonitorMetrics) sendOOMVMAgentAlert(kind string, actions []KillAction) {
 	if p4m == nil || p4m.config == nil || len(actions) == 0 || p4m.vmAlertURL == "" || p4m.vmAlertUsername == "" || p4m.vmAlertPassword == "" {
-		return
-	}
-	if p4m.oomNotificationCoolingDown("vmagent", kind, time.Now()) {
 		return
 	}
 	type oomCandidate struct {
@@ -2545,30 +2581,40 @@ func (p4m *P4MonitorMetrics) sendOOMVMAgentAlert(kind string, actions []KillActi
 	if kind == "actual" {
 		payload.Event = "oom_kill"
 	}
+	p4m.sendLimitVMAgentAlert(kind, "OOM", payload)
+}
+
+func (p4m *P4MonitorMetrics) sendLimitVMAgentAlert(kind, label string, payload interface{}) {
+	if p4m == nil || p4m.config == nil || p4m.vmAlertURL == "" || p4m.vmAlertUsername == "" || p4m.vmAlertPassword == "" {
+		return
+	}
+	if p4m.oomNotificationCoolingDown("vmagent", kind, time.Now()) {
+		return
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		p4m.logger.Warnf("Failed to marshal vmagent OOM alert: %v", err)
+		p4m.logger.Warnf("Failed to marshal vmagent %s alert: %v", label, err)
 		return
 	}
 	req, err := http.NewRequest(http.MethodPost, p4m.vmAlertURL, bytes.NewReader(body))
 	if err != nil {
-		p4m.logger.Warnf("Failed to create vmagent OOM alert request: %v", err)
+		p4m.logger.Warnf("Failed to create vmagent %s alert request: %v", label, err)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.SetBasicAuth(p4m.vmAlertUsername, p4m.vmAlertPassword)
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
-		p4m.logger.Warnf("Failed to push OOM alert to vmagent endpoint: %v", err)
+		p4m.logger.Warnf("Failed to push %s alert to vmagent endpoint: %v", label, err)
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		p4m.logger.Warnf("vmagent OOM alert push failed with HTTP %d", resp.StatusCode)
+		p4m.logger.Warnf("vmagent %s alert push failed with HTTP %d", label, resp.StatusCode)
 		return
 	}
 	p4m.recordOOMNotification("vmagent", kind)
-	p4m.logger.Infof("Pushed %s OOM alert to vmagent endpoint", kind)
+	p4m.logger.Infof("Pushed %s %s alert to vmagent endpoint", kind, label)
 }
 
 func (p4m *P4MonitorMetrics) monitorProcesses() {
@@ -2651,6 +2697,7 @@ func (p4m *P4MonitorMetrics) monitorProcesses() {
 		help:  "P4 monitor max (non-svc) command run time",
 		mtype: "gauge",
 		value: fmt.Sprintf("%d", result.maxNonSvcTime)})
+	terminated := make(map[int]bool)
 	if runtime.GOOS == "linux" { // Don't bother on Windows
 		var proc string
 		if p4m.config.SDPInstance != "" {
@@ -2708,7 +2755,7 @@ func (p4m *P4MonitorMetrics) monitorProcesses() {
 				// Terminate violating processes if configured and not in dry-run
 				if p4m.config.MemLimits.EnforceKills && len(eval.KillCandidates) > 0 {
 					p4m.logger.Infof("Memlimit enforcing limits: terminating %d violating processes", len(eval.KillCandidates))
-					killed := p4m.terminateMemLimitViolators(eval, p4m.terminator)
+					killed := p4m.terminateMemLimitViolators(eval, &trackingTerminator{p4m.terminator, terminated})
 					if killed > 0 {
 						p4m.sendOOMSlackNotification("actual", eval.KillCandidates)
 						p4m.sendOOMVMAgentAlert("actual", eval.KillCandidates)
@@ -2727,6 +2774,7 @@ func (p4m *P4MonitorMetrics) monitorProcesses() {
 			}
 		}
 	}
+	p4m.monitorCmdLimits(result.processes, terminated)
 	p4m.writeMetricsFile()
 }
 
