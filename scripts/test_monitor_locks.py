@@ -16,9 +16,12 @@ from unittest import mock
 curr_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(curr_dir))
 
+import monitor_locks
 from monitor_locks import (P4Monitor, Notifier, build_slack_tree_sections, get_metrics_file_name,
                            remove_legacy_metrics_file, remove_stale_server_metrics_files,
-                           resolve_notification_secret_env)
+                           resolve_notification_secret_env, MonitorMetrics, MonitorPid,
+                           aggregate_tcp_metrics, parse_ss_output, tcp_port_from_p4port,
+                           update_tcp_retransmission_counter)
 
 # os.environ["LOGS"] = "."
 # LOGGER_NAME = "testMonitorMetrics"
@@ -64,6 +67,204 @@ class TestMonitorMetrics(unittest.TestCase):
             self.assertTrue(os.path.exists(current_file))
             self.assertFalse(os.path.exists(stale_file))
             self.assertTrue(os.path.exists(other_instance_file))
+
+    def testParseAndAggregateSsOutput(self):
+        output = """0 588 10.0.0.1:1666 10.0.0.2:45678 timer:(persist,1.416ms,0) uid:1000 ino:123 sk:abcd users:(("p4d",pid=420,fd=6))
+         cubic rtt:61.783/0.078 bytes_retrans:728 segs_out:370 retrans:0/15
+0 0 10.0.0.1:1666 10.0.0.3:45679 uid:1000 ino:124 sk:ef01 users:(("p4d_1",pid=421,fd=7))
+         cubic rtt:200/1 retrans:1/5
+"""
+        self.assertEqual(1666, tcp_port_from_p4port("ssl:perforce.example:1666"))
+        self.assertEqual(1666, tcp_port_from_p4port("1666"))
+        self.assertIsNone(tcp_port_from_p4port("rsh:p4d"))
+
+        records = parse_ss_output(output)
+        metrics = aggregate_tcp_metrics(records)
+        self.assertEqual(1, metrics.collection_success)
+        self.assertEqual(2, metrics.established_connections)
+        self.assertEqual(588, metrics.send_queue_bytes)
+        self.assertEqual(0, metrics.receive_queue_bytes)
+        self.assertEqual(588, metrics.max_send_queue_bytes)
+        self.assertEqual(1, metrics.persist_connections)
+        self.assertEqual(2, metrics.rtt_samples)
+        self.assertAlmostEqual(0.1308915, metrics.rtt_total_ms / metrics.rtt_samples / 1000)
+        self.assertAlmostEqual(0.2, metrics.rtt_max_ms / 1000)
+        self.assertEqual(1, metrics.retransmitting_connections)
+        self.assertEqual("420", records[0]["pid"])
+        self.assertEqual("421", records[1]["pid"])
+
+    def testTcpMetricsAndMonitorLogEnrichment(self):
+        obj = P4Monitor()
+        obj.serverid_label = 'serverid="p4d_edge"'
+        obj.sdpinst_label = 'sdpinst="1"'
+        metrics = aggregate_tcp_metrics(parse_ss_output(
+            '0 500 10.0.0.1:1666 10.0.0.2:45678 sk:abcd users:(("p4d",pid=420,fd=6))\n'
+            '  cubic rtt:50/1 retrans:0/3\n'
+            '0 0 10.0.0.1:1666 10.0.0.3:45679 sk:ef01 users:(("p4d",pid=999,fd=7))\n'))
+        metrics.retransmissions_total = 3
+        metric_state = MonitorMetrics()
+        metric_state.tcp = metrics
+        monitor_commands = {
+            "420": MonitorPid("420", "fred", "sync", "//...", "00:00:10", "P4 Command Line Client")
+        }
+
+        metric_lines = [line for line in obj.formatMetrics(metric_state)
+                        if line.startswith("p4_tcp_")]
+        self.assertIn('p4_tcp_established_connections{serverid="p4d_edge",sdpinst="1"} 2',
+                      metric_lines)
+        self.assertIn('p4_tcp_retransmissions_total{serverid="p4d_edge",sdpinst="1"} 3',
+                      metric_lines)
+        self.assertFalse(any("peer=" in line or "pid=" in line for line in metric_lines))
+
+        log_lines = obj.formatTcpLog(metrics, monitor_commands)
+        self.assertTrue(log_lines[0].endswith("Summary TCP data"))
+        self.assertIn("pid=420 user='fred' cmd='sync' prog='P4 Command Line Client'", log_lines[1])
+        self.assertIn("pid=999 user='unknown' cmd='unknown' prog='unknown'", log_lines[2])
+        self.assertEqual("", log_lines[-1])
+
+    def testTcpRetransmissionCounterPersistsSocketDeltas(self):
+        with tempfile.TemporaryDirectory() as state_dir:
+            state_file = os.path.join(state_dir, "tcp-state.json")
+
+            def sample(retrans_total):
+                output = ("0 0 10.0.0.1:1666 10.0.0.2:45678 sk:abcd\n"
+                          "  retrans:0/{}\n".format(retrans_total))
+                metrics = aggregate_tcp_metrics(parse_ss_output(output))
+                update_tcp_retransmission_counter(metrics, state_file, logging.getLogger("test"))
+                return metrics.retransmissions_total
+
+            self.assertEqual(0, sample(7))
+            self.assertEqual(3, sample(10))
+            self.assertEqual(3, sample(2))
+            self.assertEqual(5, sample(4))
+
+    def testTcpAnalysisAcrossRunsAndLegacyState(self):
+        obj = P4Monitor()
+        with tempfile.TemporaryDirectory() as state_dir:
+            state_file = os.path.join(state_dir, "tcp-state.json")
+            key = "abcd|10.0.0.1:1666|10.0.0.2:45678"
+            with open(state_file, "w") as file_handle:
+                json.dump({"total": 12, "sockets": {key: 5}}, file_handle)
+
+            def sample(retrans, sendq, rtt, cookie="abcd", timer=""):
+                output = (
+                    '0 {} 10.0.0.1:1666 10.0.0.2:45678 sk:{} {} '
+                    'users:(("p4d",pid=420,fd=6))\n'
+                    '  rtt:{}/1 retrans:0/{}\n'
+                ).format(sendq, cookie, timer, rtt, retrans)
+                metrics = aggregate_tcp_metrics(parse_ss_output(output))
+                update_tcp_retransmission_counter(metrics, state_file, obj.logger)
+                return metrics
+
+            first = sample(6, 1048576, 150)
+            self.assertEqual(13, first.retransmissions_total)
+            self.assertEqual(["retrans+1"], first.connections[0]["flags"])
+            second = sample(9, 1048576, 150, timer="timer:(persist,1sec,0)")
+            self.assertEqual(16, second.retransmissions_total)
+            self.assertEqual(
+                ["retrans+3", "persist (peer receive window closed)",
+                 "sendq sustained", "high RTT sustained"],
+                second.connections[0]["flags"])
+            log_lines = obj.formatTcpAnalysis(
+                second, {"420": MonitorPid("420", "fred", "sync", "", "00:00:10")})
+            self.assertIn("delta=3", log_lines[1])
+            self.assertIn("rtt=150.000/1.000ms", log_lines[1])
+            self.assertIn("user='fred' cmd='sync'", log_lines[1])
+            self.assertIn("sendq sustained; high RTT sustained", log_lines[1])
+            self.assertEqual("", log_lines[-1])
+
+            changed_socket = sample(30, 1048576, 150, cookie="ef01")
+            self.assertEqual(16, changed_socket.retransmissions_total)
+            self.assertEqual([], changed_socket.connections[0]["flags"])
+            self.assertIn("No potential TCP problem connections", obj.formatTcpAnalysis(
+                changed_socket, {})[1])
+
+    def testTcpAnalysisWithoutRetransmissionData(self):
+        with tempfile.TemporaryDirectory() as state_dir:
+            state_file = os.path.join(state_dir, "tcp-state.json")
+            output = ('0 1048576 10.0.0.1:1666 10.0.0.2:45678 sk:abcd\n'
+                      '  rtt:150/1\n')
+            for _ in range(2):
+                metrics = aggregate_tcp_metrics(parse_ss_output(output))
+                update_tcp_retransmission_counter(metrics, state_file, logging.getLogger("test"))
+            self.assertEqual(["sendq sustained", "high RTT sustained"],
+                             metrics.connections[0]["flags"])
+            self.assertIsNone(metrics.connections[0]["retrans_delta"])
+
+    def testTcpAnalysisPersistWithoutCookie(self):
+        obj = P4Monitor()
+        with tempfile.TemporaryDirectory() as state_dir:
+            metrics = aggregate_tcp_metrics(parse_ss_output(
+                '0 1048576 10.0.0.1:1666 10.0.0.2:45678 timer:(persist,1sec,0)\n'
+                '  rtt:150/1 retrans:0/7\n'))
+            for _ in range(2):
+                update_tcp_retransmission_counter(
+                    metrics, os.path.join(state_dir, "state"), obj.logger)
+            self.assertEqual(["persist (peer receive window closed)"], metrics.connections[0]["flags"])
+            self.assertIsNone(metrics.connections[0]["retrans_delta"])
+            self.assertIn("delta=n/a", obj.formatTcpAnalysis(metrics, {})[1])
+
+    def testRunWritesTcpSummaryBeforeAnalysis(self):
+        obj = P4Monitor()
+        tcp_metrics = aggregate_tcp_metrics(parse_ss_output(
+            '0 0 10.0.0.1:1666 10.0.0.2:45678 timer:(persist,1sec,0) '
+            'users:(("p4d",pid=420,fd=6))\n'))
+        with tempfile.TemporaryDirectory() as state_dir:
+            update_tcp_retransmission_counter(tcp_metrics, os.path.join(state_dir, "state"),
+                                              obj.logger)
+            with mock.patch.dict(os.environ, {"P4BIN": "p4", "P4USER": "p4sdp", "P4PORT": "1666"}):
+                with mock.patch.object(obj, "run_cmd", side_effect=[
+                    "lslocks from util-linux 2.40", "{}", "",
+                    "420|P4 Command Line Client|R fred 00:00:10 sync //..."
+                ]) as run_cmd, mock.patch.object(obj, "collectTcpMetrics", return_value=tcp_metrics), \
+                        mock.patch.object(obj, "findBlockers", return_value=(["blocking totals: 0"], {}, {})), \
+                        mock.patch.object(obj, "writeLog") as write_log, \
+                        mock.patch.object(obj, "writeMetrics"):
+                    obj.run()
+
+            logs = [call[0][0] for call in write_log.call_args_list]
+            self.assertTrue(logs[0][0].endswith("Summary TCP data"))
+            self.assertIn("user='fred' cmd='sync' prog='P4 Command Line Client'", logs[0][1])
+            self.assertEqual("", logs[0][-1])
+            self.assertIn("blocking totals: 0", logs[-2][0])
+            self.assertIn("Potential TCP problem connections", logs[-1][0])
+            self.assertIn("persist (peer receive window closed)", logs[-1][1])
+            self.assertIn("prog='P4 Command Line Client'", logs[-1][1])
+            self.assertIn('"%id%|%prog%|%runstate% %user% %elapsed% %function% %args%" monitor show -ale',
+                          run_cmd.call_args_list[-1][0][0])
+
+    def testTcpCollectionCommandAndFailureMetrics(self):
+        output = '0 0 10.0.0.1:1666 10.0.0.2:45678 sk:abcd\n  cubic rtt:50/1\n'
+        with tempfile.TemporaryDirectory() as metrics_dir:
+            obj = P4Monitor()
+            obj.options.metrics_root = metrics_dir
+            completed = mock.Mock(returncode=0, stdout=output, stderr="")
+            with mock.patch.object(monitor_locks.subprocess, "run",
+                                   return_value=completed) as run:
+                with self.assertLogs(obj.logger, level="DEBUG") as logs:
+                    metrics = obj.collectTcpMetrics("ssl:perforce.example:1666")
+
+            self.assertEqual(1, metrics.collection_success)
+            self.assertEqual(1, metrics.established_connections)
+            self.assertEqual(":1666", run.call_args[0][0][-1])
+            self.assertTrue(any("Running: ss -H -tineop state established sport = :1666" in line
+                                for line in logs.output))
+            self.assertTrue(any("Output:\n" + output in line for line in logs.output))
+            state_file = os.path.join(metrics_dir, obj.metrics_file + ".tcp-state.json")
+            self.assertTrue(os.path.exists(state_file))
+            self.assertEqual(0o600, os.stat(state_file).st_mode & 0o777)
+
+            failed = mock.Mock(returncode=1, stdout="partial output\n", stderr="ss unavailable")
+            with mock.patch.object(monitor_locks.subprocess, "run", return_value=failed):
+                with self.assertLogs(obj.logger, level="DEBUG") as logs:
+                    failed_metrics = obj.collectTcpMetrics("1666")
+            self.assertTrue(any("Output:\npartial output\n" in line for line in logs.output))
+            self.assertTrue(any("ss TCP collection failed" in line for line in logs.output))
+            metric_state = MonitorMetrics()
+            metric_state.tcp = failed_metrics
+            tcp_lines = [line for line in obj.formatMetrics(metric_state)
+                         if line.startswith("p4_tcp_") and not line.startswith("#")]
+            self.assertEqual(["p4_tcp_collection_success 0"], tcp_lines)
 
     def testFindLocks(self):
         """Check parsing of lockdata"""
@@ -612,6 +813,36 @@ DEBUG 2026-01-01 00:00:00,006 monitor_locks.py 7: Output:
         self.assertIn('"pid":910', "\n".join(locklines))
         self.assertEqual(["920 R teddkim    00:02:59 change -i",
                           "910 R teddkim    00:02:51 fstat -Olhp //PUBG/Solar_D..."], monlines)
+
+    def testParseTestFileOldAndExtendedMonitorOutput(self):
+        cases = [
+            ("920 R teddkim 00:02:59 change -i", "-al", "unknown"),
+            ("920|P4 Command Line Client|R teddkim 00:02:59 change -i",
+             "-ale", "P4 Command Line Client"),
+            ("920||R teddkim 00:02:59 change -i", "-ale", "unknown"),
+        ]
+        with tempfile.TemporaryDirectory() as test_dir:
+            for monline, options, expected_prog in cases:
+                with self.subTest(monline=monline):
+                    path = os.path.join(test_dir, "monitor.log")
+                    with open(path, "w") as file_handle:
+                        file_handle.write(
+                            "DEBUG Running: sudo lslocks -o +BLOCKER -J\n"
+                            "DEBUG 2026-01-01 00:00:00,000 Output:\n"
+                            '{{"locks": []\n}}\n\n'
+                            "DEBUG Running: p4 monitor show {}\n"
+                            "DEBUG 2026-01-01 00:00:00,001 Output:\n{}\n\n".format(options, monline))
+                    obj = P4Monitor()
+                    obj.options.test_file = path
+                    entries = []
+                    obj.process_entry = lambda locklines, monlines, timestamp, isJSON: entries.append(
+                        obj.findLocks("\n".join(locklines), "\n".join(monlines)))
+                    obj.parseTestFile()
+                    self.assertEqual(1, len(entries))
+                    process = entries[0].monitorCommands["920"]
+                    self.assertEqual(expected_prog, process.prog)
+                    self.assertEqual(("teddkim", "00:02:59", "change", "-i"),
+                                     (process.user, process.elapsed, process.cmd, process.args))
 
     def testNotifierSkipsDuplicateNotification(self):
         """Notifier should not resend exactly the same notification content."""

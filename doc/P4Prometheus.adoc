@@ -176,14 +176,33 @@ for ordering, notifications, and interactions with memory limits.
 
 === Lock Metrics
 
-Linux lock monitoring requires `lslocks`. `p4monitor_locks.sh` invokes `monitor_locks.py`, which relates operating-system locks to `p4 monitor show` results. It reports:
+Linux lock monitoring requires `lslocks`; `ss` from iproute2 is used for TCP metrics. `p4monitor_locks.sh` invokes `monitor_locks.py`, which relates operating-system locks to `p4 monitor show` results. It reports:
 
 * `p4_locks_db_read` and `p4_locks_db_write`
 * `p4_locks_cliententity_read` and `p4_locks_cliententity_write`
 * `p4_locks_meta_read` and `p4_locks_meta_write`
 * `p4_locks_cmds_blocked`
 
+The collector also samples established TCP connections to the configured `P4PORT` using `ss`. It reports per-server connection, queue, persist-timer, RTT, and retransmission metrics. Socket details, including the matching `p4 monitor show` user, command, and program when available, are written to the monitor log; socket and process details are not Prometheus labels. `p4_tcp_collection_success` is `0` when `ss` cannot be run or its output cannot be parsed. The retransmission counter is accumulated from socket-cookie deltas and begins at the first successful sample.
+
+The log includes a TCP summary and an analysis of potentially problematic connections. The analysis flags a persist timer or an increase in retransmissions, and flags send queues of at least 1 MiB or RTT of at least 150 ms when observed in two consecutive successful samples. These are investigation hints, not diagnoses. Comparisons use the previous successful sample from a per-server state file in the metrics directory, matching socket cookie and endpoints; new or unmatched sockets cannot be compared. Connections that begin and end between samples are not observed.
+
 The detailed lock-monitoring installation and troubleshooting information is in link:P4Prometheus_Installation.adoc[P4Prometheus Installation].
+
+==== Potential Enhancement: TCP Socket Memory
+
+The following metrics and checks are proposals, not currently implemented.
+Adding `-m` to the `ss` options while retaining `-e` would expose socket memory information (`skmem`) for per-server aggregation without client or PID labels:
+
+* `p4_tcp_socket_receive_memory_bytes`: sum of receive memory (`r`), for tracking receive-memory trends.
+* `p4_tcp_socket_send_queued_memory_bytes`: sum of queued send memory (`w`), for tracking send-memory pressure.
+* `p4_tcp_socket_backlog_memory_bytes`: sum of backlog memory (`bl`), for tracking receive backlog.
+* `p4_tcp_socket_receive_buffer_utilization_max_ratio`: maximum per-socket `r / rb` (receive memory divided by receive-buffer limit), for identifying connections approaching their limit.
+* `p4_tcp_socket_drops_observed_total`: accumulated increases in socket drops (`d`), tracked across samples using socket cookies.
+
+Potential checks include alerting on `increase(p4_tcp_socket_drops_observed_total[10m]) > 0`, investigating receive-buffer utilization above 90% for 10 minutes, and correlating queued send memory with send queues and persist timers. Thresholds should be tuned to the server; high utilization alone does not establish a fault.
+
+The drop count is cumulative per socket, so an existing nonzero value is not necessarily recent. A sampled counter would miss drops on sockets that open and close between runs. Missing `skmem` data should be reported as unavailable rather than treated as zero.
 
 == Related Tools
 
@@ -524,6 +543,39 @@ names are generated from keys returned by `p4d --show-realtime`; the
 
 |`p4_locks_meta_write`
 |meta db write locks
+
+|`p4_tcp_collection_success`
+|Whether `ss` TCP collection succeeded (1=yes, 0=no)
+
+|`p4_tcp_established_connections`
+|Established TCP connections to p4d
+
+|`p4_tcp_send_queue_bytes`
+|Total TCP send queue bytes for p4d connections
+
+|`p4_tcp_receive_queue_bytes`
+|Total TCP receive queue bytes for p4d connections
+
+|`p4_tcp_max_send_queue_bytes`
+|Largest TCP send queue for a p4d connection
+
+|`p4_tcp_persist_connections`
+|TCP connections with a persist timer
+
+|`p4_tcp_rtt_mean_seconds`
+|Mean RTT of connections reporting RTT data
+
+|`p4_tcp_rtt_max_seconds`
+|Maximum RTT of connections reporting RTT data
+
+|`p4_tcp_rtt_samples`
+|Number of connections reporting RTT data
+
+|`p4_tcp_retransmitting_connections`
+|Connections with retransmissions currently pending
+
+|`p4_tcp_retransmissions_total`
+|Retransmission deltas observed since collection began
 
 |`p4_log_size`
 |Size of P4LOG in bytes

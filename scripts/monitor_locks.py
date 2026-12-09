@@ -109,12 +109,13 @@ def remove_stale_server_metrics_files(metrics_root, sdp_instance, serverid, logg
 class MonitorPid:
     """Monitor table pid"""
 
-    def __init__(self, pid, user, cmd, args, elapsed) -> None:
+    def __init__(self, pid, user, cmd, args, elapsed, prog="unknown") -> None:
         self.pid = pid
         self.user = user
         self.cmd = cmd
         self.args = args
         self.elapsed = elapsed
+        self.prog = prog
 
 
 class Blocker:
@@ -147,6 +148,211 @@ class MonitorMetrics:
         self.msgs = []
         self.blockingCommands = {}
         self.monitorCommands = {}
+        self.tcp = None
+
+
+class TcpMetrics:
+    """Aggregated TCP connection metrics for one sampling run."""
+
+    def __init__(self):
+        self.collection_success = 0
+        self.established_connections = 0
+        self.send_queue_bytes = 0
+        self.receive_queue_bytes = 0
+        self.max_send_queue_bytes = 0
+        self.persist_connections = 0
+        self.rtt_total_ms = 0.0
+        self.rtt_samples = 0
+        self.rtt_max_ms = 0.0
+        self.retransmitting_connections = 0
+        self.retransmissions_total = None
+        self.connections = []
+
+
+SS_HEADER = re.compile(r"^\s*(?:ESTAB\s+)?(\d+)\s+(\d+)\s+(\S+)\s+(\S+)(?:\s+(.*))?$")
+SS_COOKIE = re.compile(r"(?:^|\s)sk:([^\s]+)")
+SS_RTT = re.compile(r"(?:^|\s)rtt:([\d.]+)/([\d.]+)")
+SS_RETRANS = re.compile(r"(?:^|\s)retrans:(\d+)/(\d+)")
+SS_TIMER = re.compile(r"timer:\(([^)]*)\)")
+SS_PROCESS = re.compile(r'users:\(\("([^"]+)",pid=(\d+)')
+
+
+def tcp_port_from_p4port(p4port):
+    """Return the numeric listener port at the end of a P4PORT value."""
+    match = re.search(r"(?:^|:)(\d+)$", p4port or "")
+    if not match:
+        return None
+    port = int(match.group(1))
+    return port if 0 < port <= 65535 else None
+
+
+def parse_ss_output(output):
+    """Parse ss records and their indented TCP detail lines."""
+    records = []
+    current = None
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        match = SS_HEADER.match(line)
+        if match:
+            if current is not None:
+                records.append(current)
+            current = {
+                "recvq": int(match.group(1)),
+                "sendq": int(match.group(2)),
+                "local": match.group(3),
+                "peer": match.group(4),
+                "details": match.group(5) or "",
+            }
+        elif current is not None and line[0].isspace():
+            current["details"] += " " + line.strip()
+        else:
+            raise ValueError("unrecognized ss output: {!r}".format(line))
+
+    if current is not None:
+        records.append(current)
+
+    for record in records:
+        details = record["details"]
+        cookie = SS_COOKIE.search(details)
+        rtt = SS_RTT.search(details)
+        retrans = SS_RETRANS.search(details)
+        timer = SS_TIMER.search(details)
+        process = SS_PROCESS.search(details)
+        process_name = process.group(1) if process else None
+        record["cookie"] = cookie.group(1) if cookie else None
+        record["rtt_ms"] = float(rtt.group(1)) if rtt else None
+        record["rttvar_ms"] = float(rtt.group(2)) if rtt else None
+        record["retrans_current"] = int(retrans.group(1)) if retrans else None
+        record["retrans_total"] = int(retrans.group(2)) if retrans else None
+        record["timer"] = timer.group(1) if timer else None
+        record["pid"] = (process.group(2) if process and process_name.startswith("p4d")
+                         else None)
+    return records
+
+
+def aggregate_tcp_metrics(records):
+    """Build low-cardinality gauges from parsed ss connection records."""
+    metrics = TcpMetrics()
+    metrics.collection_success = 1
+    metrics.established_connections = len(records)
+    for record in records:
+        metrics.send_queue_bytes += record["sendq"]
+        metrics.receive_queue_bytes += record["recvq"]
+        metrics.max_send_queue_bytes = max(metrics.max_send_queue_bytes, record["sendq"])
+        if record["timer"] and record["timer"].startswith("persist,"):
+            metrics.persist_connections += 1
+        if record["rtt_ms"] is not None:
+            metrics.rtt_total_ms += record["rtt_ms"]
+            metrics.rtt_samples += 1
+            metrics.rtt_max_ms = max(metrics.rtt_max_ms, record["rtt_ms"])
+        if record["retrans_current"] is not None and record["retrans_current"] > 0:
+            metrics.retransmitting_connections += 1
+    metrics.connections = records
+    return metrics
+
+
+def analyze_tcp_connections(records, previous_sockets, previous_samples):
+    """Flag potential problems using the same thresholds as inspect_tcp_connections."""
+    for record in records:
+        cookie = record["cookie"]
+        key = "{}|{}|{}".format(cookie, record["local"], record["peer"]) if cookie else None
+        old_retrans = previous_sockets.get(key)
+        old_sample = previous_samples.get(key, {})
+        current_retrans = record["retrans_total"]
+        delta = None
+        if old_retrans is not None and current_retrans is not None and current_retrans >= old_retrans:
+            delta = current_retrans - old_retrans
+        flags = []
+        if delta:
+            flags.append("retrans+{}".format(delta))
+        if record["timer"] and record["timer"].startswith("persist,"):
+            flags.append("persist (peer receive window closed)")
+        if (record["sendq"] >= 1048576 and old_sample.get("sendq") is not None
+                and old_sample["sendq"] >= 1048576):
+            flags.append("sendq sustained")
+        if (record["rtt_ms"] is not None and record["rtt_ms"] >= 150
+                and old_sample.get("rtt_ms") is not None and old_sample["rtt_ms"] >= 150):
+            flags.append("high RTT sustained")
+        record["retrans_delta"] = delta
+        record["flags"] = flags
+
+
+def update_tcp_retransmission_counter(metrics, state_file, logger):
+    """Compare socket samples and accumulate retransmission deltas across runs."""
+    previous_total = 0
+    previous_sockets = {}
+    previous_samples = {}
+    try:
+        with open(state_file, "r") as file_handle:
+            state = json.load(file_handle)
+        previous_total = int(state["total"])
+        if previous_total < 0:
+            raise ValueError("total retransmissions cannot be negative")
+        state_sockets = state["sockets"]
+        if not isinstance(state_sockets, dict):
+            raise ValueError("socket state is not a mapping")
+        previous_sockets = {str(key): int(value) for key, value in state_sockets.items()}
+        if any(value < 0 for value in previous_sockets.values()):
+            raise ValueError("socket retransmissions cannot be negative")
+        previous_samples = state.get("samples", {})
+        if not isinstance(previous_samples, dict):
+            raise ValueError("socket samples are not a mapping")
+        for sample in previous_samples.values():
+            if (not isinstance(sample, dict)
+                    or not isinstance(sample.get("sendq"), int) or sample["sendq"] < 0
+                    or (sample.get("rtt_ms") is not None
+                        and (not isinstance(sample["rtt_ms"], (int, float))
+                             or not 0 <= sample["rtt_ms"] < float("inf")))):
+                raise ValueError("invalid socket sample")
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        logger.warning("Could not read TCP retransmission state %s: %s", state_file, error)
+        analyze_tcp_connections(metrics.connections, {}, {})
+        return
+    except (ValueError, TypeError, KeyError) as error:
+        logger.warning("Invalid TCP retransmission state %s: %s", state_file, error)
+        previous_total = 0
+        previous_sockets = {}
+        previous_samples = {}
+
+    analyze_tcp_connections(metrics.connections, previous_sockets, previous_samples)
+    total = previous_total
+    current_sockets = {}
+    current_samples = {}
+    for record in metrics.connections:
+        if not record["cookie"]:
+            continue
+        key = "{}|{}|{}".format(record["cookie"], record["local"], record["peer"])
+        current_samples[key] = {"sendq": record["sendq"], "rtt_ms": record["rtt_ms"]}
+        current = record["retrans_total"]
+        if current is not None:
+            if record["retrans_delta"] is not None:
+                total += record["retrans_delta"]
+            current_sockets[key] = current
+
+    state_tmp = state_file + ".tmp"
+    file_descriptor = None
+    try:
+        file_descriptor = os.open(state_tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.chmod(state_tmp, 0o600)
+        with os.fdopen(file_descriptor, "w") as file_handle:
+            file_descriptor = None
+            json.dump({"total": total, "sockets": current_sockets, "samples": current_samples},
+                      file_handle)
+        os.rename(state_tmp, state_file)
+    except OSError as error:
+        logger.warning("Could not write TCP retransmission state %s: %s", state_file, error)
+        if file_descriptor is not None:
+            os.close(file_descriptor)
+        try:
+            os.remove(state_tmp)
+        except OSError as cleanup_error:
+            logger.debug("Could not remove temporary TCP retransmission state %s: %s",
+                         state_tmp, cleanup_error)
+        return
+    metrics.retransmissions_total = total
 
 
 def resolve_notification_secret_env(config, logger):
@@ -1199,24 +1405,22 @@ class P4Monitor(object):
         return output
 
     # Monitor data format:
-    # 562 I perforce 00:01:01 monitor
-    # 2502 I fred 00:01:01 sync //...
-    # 2503 I susan 00:01:01 sync //...
+    # 562|P4 Command Line Client|I perforce 00:01:01 monitor
+    # Older logs contain: 2502 I fred 00:01:01 sync //...
     def parseMonitorData(self, mondata):
-        reProc = re.compile(r"(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*(.*)$")
+        reProc = re.compile(r"^\s*(\d+)(?:\|(.*?)\|\s*|\s+)(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*(.*)$")
         pids = {}
         for line in mondata.split("\n"):
             m = reProc.search(line)
             if m:
                 pid = m.group(1)
-                # runstate = m.group(2)
-                user = m.group(3)
-                elapsed = m.group(4)
-                cmd = m.group(5)
-                args = None
-                if len(m.groups()) == 6:
-                    args = m.group(6)
-                pids[pid] = MonitorPid(pid, user, cmd, args, elapsed)
+                prog = (m.group(2) or "").strip() or "unknown"
+                # runstate = m.group(3)
+                user = m.group(4)
+                elapsed = m.group(5)
+                cmd = m.group(6)
+                args = m.group(7)
+                pids[pid] = MonitorPid(pid, user, cmd, args, elapsed, prog)
         return pids
 
     # Old versions of lslocks can't return json so we parse text
@@ -1391,6 +1595,43 @@ class P4Monitor(object):
         name = "p4_locks_cmds_blocked"
         lines.extend(self.metricsHeader(name, "cmds blocked by locks", "gauge"))
         lines.append("%s%s %s" % (name, self.formatLabels(labels), metrics.blockedCommands))
+        if metrics.tcp is not None:
+            tcp_metrics = metrics.tcp
+            tcp_values = [
+                ("p4_tcp_collection_success", "Whether ss TCP collection succeeded", "gauge",
+                 tcp_metrics.collection_success)
+            ]
+            if tcp_metrics.collection_success:
+                tcp_values.extend([
+                    ("p4_tcp_established_connections", "Established TCP connections to p4d", "gauge",
+                     tcp_metrics.established_connections),
+                    ("p4_tcp_send_queue_bytes", "Total TCP send queue bytes for p4d connections", "gauge",
+                     tcp_metrics.send_queue_bytes),
+                    ("p4_tcp_receive_queue_bytes", "Total TCP receive queue bytes for p4d connections", "gauge",
+                     tcp_metrics.receive_queue_bytes),
+                    ("p4_tcp_max_send_queue_bytes", "Largest TCP send queue for a p4d connection", "gauge",
+                     tcp_metrics.max_send_queue_bytes),
+                    ("p4_tcp_persist_connections", "TCP connections with a persist timer", "gauge",
+                     tcp_metrics.persist_connections),
+                    ("p4_tcp_rtt_mean_seconds", "Mean RTT of p4d TCP connections with RTT data", "gauge",
+                     (tcp_metrics.rtt_total_ms / tcp_metrics.rtt_samples / 1000.0
+                      if tcp_metrics.rtt_samples else 0)),
+                    ("p4_tcp_rtt_max_seconds", "Maximum RTT of p4d TCP connections with RTT data", "gauge",
+                     tcp_metrics.rtt_max_ms / 1000.0),
+                    ("p4_tcp_rtt_samples", "Number of p4d TCP connections with RTT data", "gauge",
+                     tcp_metrics.rtt_samples),
+                    ("p4_tcp_retransmitting_connections", "TCP connections currently retransmitting", "gauge",
+                     tcp_metrics.retransmitting_connections),
+                ])
+            for name, help_text, metric_type, value in tcp_values:
+                lines.extend(self.metricsHeader(name, help_text, metric_type))
+                lines.append("%s%s %s" % (name, self.formatLabels(labels), value))
+            if tcp_metrics.collection_success and tcp_metrics.retransmissions_total is not None:
+                name = "p4_tcp_retransmissions_total"
+                lines.extend(self.metricsHeader(name, "TCP retransmissions observed since collection began",
+                                                "counter"))
+                lines.append("%s%s %s" % (
+                    name, self.formatLabels(labels), tcp_metrics.retransmissions_total))
         return lines
 
     def writeMetrics(self, lines):
@@ -1418,6 +1659,91 @@ class P4Monitor(object):
         with open(self.options.log, "a") as f:
             f.write("\n".join(lines))
             f.write("\n")
+
+    def collectTcpMetrics(self, p4port):
+        """Collect and aggregate established sockets on the configured p4d port."""
+        tcp_metrics = TcpMetrics()
+        port = tcp_port_from_p4port(p4port)
+        if port is None:
+            self.logger.warning("Cannot collect TCP metrics: invalid P4PORT value %r", p4port)
+            return tcp_metrics
+
+        command = ["ss", "-H", "-tineop", "state", "established", "sport", "=", ":{}".format(port)]
+        self.logger.debug("Running: %s", " ".join(command))
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    universal_newlines=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.logger.warning("Could not collect TCP connections with ss: %s", error)
+            return tcp_metrics
+        self.logger.debug("Output:\n%s", result.stdout)
+        if result.returncode:
+            self.logger.warning("ss TCP collection failed (exit %d): %s",
+                                result.returncode, result.stderr.strip())
+            return tcp_metrics
+        if result.stderr.strip():
+            self.logger.warning("ss TCP collection reported: %s", result.stderr.strip())
+
+        try:
+            tcp_metrics = aggregate_tcp_metrics(parse_ss_output(result.stdout))
+        except ValueError as error:
+            self.logger.warning("Could not parse ss TCP output: %s", error)
+            return TcpMetrics()
+
+        state_file = os.path.join(
+            self.options.metrics_root, self.metrics_file + ".tcp-state.json")
+        update_tcp_retransmission_counter(tcp_metrics, state_file, self.logger)
+        return tcp_metrics
+
+    def formatTcpLog(self, tcp_metrics, monitor_commands):
+        """Format ss socket details with the matching p4 monitor user and command."""
+        prefix = self.now.strftime("%Y-%m-%d %H:%M:%S")
+        lines = ["{} Summary TCP data".format(prefix)]
+        if not tcp_metrics.collection_success:
+            lines.append("{} TCP collection failed".format(prefix))
+        for connection in tcp_metrics.connections:
+            pid = connection["pid"]
+            monitor_pid = monitor_commands.get(pid) if pid else None
+            user = monitor_pid.user if monitor_pid else "unknown"
+            command = monitor_pid.cmd if monitor_pid else "unknown"
+            prog = monitor_pid.prog if monitor_pid else "unknown"
+            lines.append(
+                "{} TCP {} -> {} recvq={} sendq={} pid={} user={!r} cmd={!r} prog={!r} details={!r}".format(
+                    prefix, connection["local"], connection["peer"], connection["recvq"],
+                    connection["sendq"], pid or "unknown", user, command, prog, connection["details"]))
+        lines.append("")
+        return lines
+
+    def formatTcpAnalysis(self, tcp_metrics, monitor_commands):
+        """Log flagged sockets as investigation hints, not diagnoses."""
+        if not tcp_metrics.collection_success:
+            return []
+        prefix = self.now.strftime("%Y-%m-%d %H:%M:%S")
+        lines = ["{} Potential TCP problem connections (investigation hints, not diagnoses)".format(prefix)]
+        for connection in tcp_metrics.connections:
+            flags = connection.get("flags", [])
+            if not flags:
+                continue
+            pid = connection["pid"]
+            monitor_pid = monitor_commands.get(pid) if pid else None
+            rtt = ("{:.3f}/{:.3f}ms".format(connection["rtt_ms"], connection["rttvar_ms"])
+                   if connection["rtt_ms"] is not None else "n/a")
+            lines.append(
+                "{} TCP {} -> {} recvq={} sendq={} rtt={} retrans_current={} retrans_total={} "
+                "delta={} timer={} pid={} user={!r} cmd={!r} prog={!r} [{}]".format(
+                    prefix, connection["local"], connection["peer"], connection["recvq"],
+                    connection["sendq"], rtt,
+                    connection["retrans_current"] if connection["retrans_current"] is not None else "n/a",
+                    connection["retrans_total"] if connection["retrans_total"] is not None else "n/a",
+                    connection["retrans_delta"] if connection["retrans_delta"] is not None else "n/a",
+                    connection["timer"] or "n/a", pid or "unknown",
+                    monitor_pid.user if monitor_pid else "unknown",
+                    monitor_pid.cmd if monitor_pid else "unknown",
+                    monitor_pid.prog if monitor_pid else "unknown", "; ".join(flags)))
+        if len(lines) == 1:
+            lines.append("{} No potential TCP problem connections detected".format(prefix))
+        lines.append("")
+        return lines
 
     def getLslocksVer(self, ver):
         # lslocks from util-linux 2.23.2
@@ -1592,12 +1918,16 @@ class P4Monitor(object):
             lockdata = self.parseTextLockInfo(lockdata)
         infodata = self.run_cmd('{0} info -s'.format(p4cmd))
         self.server_info_lines = self.extract_server_info_lines(infodata)
-        mondata = self.run_cmd('{0} -F "%id% %runstate% %user% %elapsed% %function% %args%" monitor show -al'.format(p4cmd))
+        mondata = self.run_cmd(
+            '{0} -F "%id%|%prog%|%runstate% %user% %elapsed% %function% %args%" monitor show -ale'.format(p4cmd))
         metrics = self.findLocks(lockdata, mondata)
+        metrics.tcp = self.collectTcpMetrics(os.environ.get("P4PORT"))
+        self.writeLog(self.formatTcpLog(metrics.tcp, metrics.monitorCommands))
         self.writeLog(self.formatLog(metrics))
         timestamp = self.now.strftime("%Y-%m-%d %H:%M:%S ")
         blines, verbose_tree, tree_context = self.findBlockers(metrics)
         self.writeLog([timestamp + x for x in blines])
+        self.writeLog(self.formatTcpAnalysis(metrics.tcp, metrics.monitorCommands))
         self.writeMetrics(self.formatMetrics(metrics))
         if self.notifier:
             force = getattr(self.options, 'notify_test', False)

@@ -457,7 +457,11 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <ul class="sectlevel2">
 <li><a href="#_p4prometheus_metrics">5.1. p4prometheus Metrics</a></li>
 <li><a href="#_p4metrics_metrics">5.2. p4metrics Metrics</a></li>
-<li><a href="#_lock_metrics">5.3. Lock Metrics</a></li>
+<li><a href="#_lock_metrics">5.3. Lock Metrics</a>
+<ul class="sectlevel3">
+<li><a href="#_potential_enhancement_tcp_socket_memory">5.3.1. Potential Enhancement: TCP Socket Memory</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li><a href="#_related_tools">6. Related Tools</a></li>
@@ -757,7 +761,7 @@ for ordering, notifications, and interactions with memory limits.</p>
 <div class="sect2">
 <h3 id="_lock_metrics">5.3. Lock Metrics</h3>
 <div class="paragraph">
-<p>Linux lock monitoring requires <code>lslocks</code>. <code>p4monitor_locks.sh</code> invokes <code>monitor_locks.py</code>, which relates operating-system locks to <code>p4 monitor show</code> results. It reports:</p>
+<p>Linux lock monitoring requires <code>lslocks</code>; <code>ss</code> from iproute2 is used for TCP metrics. <code>p4monitor_locks.sh</code> invokes <code>monitor_locks.py</code>, which relates operating-system locks to <code>p4 monitor show</code> results. It reports:</p>
 </div>
 <div class="ulist">
 <ul>
@@ -776,7 +780,45 @@ for ordering, notifications, and interactions with memory limits.</p>
 </ul>
 </div>
 <div class="paragraph">
+<p>The collector also samples established TCP connections to the configured <code>P4PORT</code> using <code>ss</code>. It reports per-server connection, queue, persist-timer, RTT, and retransmission metrics. Socket details, including the matching <code>p4 monitor show</code> user, command, and program when available, are written to the monitor log; socket and process details are not Prometheus labels. <code>p4_tcp_collection_success</code> is <code>0</code> when <code>ss</code> cannot be run or its output cannot be parsed. The retransmission counter is accumulated from socket-cookie deltas and begins at the first successful sample.</p>
+</div>
+<div class="paragraph">
+<p>The log includes a TCP summary and an analysis of potentially problematic connections. The analysis flags a persist timer or an increase in retransmissions, and flags send queues of at least 1 MiB or RTT of at least 150 ms when observed in two consecutive successful samples. These are investigation hints, not diagnoses. Comparisons use the previous successful sample from a per-server state file in the metrics directory, matching socket cookie and endpoints; new or unmatched sockets cannot be compared. Connections that begin and end between samples are not observed.</p>
+</div>
+<div class="paragraph">
 <p>The detailed lock-monitoring installation and troubleshooting information is in <a href="P4Prometheus_Installation.adoc">P4Prometheus Installation</a>.</p>
+</div>
+<div class="sect3">
+<h4 id="_potential_enhancement_tcp_socket_memory">5.3.1. Potential Enhancement: TCP Socket Memory</h4>
+<div class="paragraph">
+<p>The following metrics and checks are proposals, not currently implemented.
+Adding <code>-m</code> to the <code>ss</code> options while retaining <code>-e</code> would expose socket memory information (<code>skmem</code>) for per-server aggregation without client or PID labels:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>p4_tcp_socket_receive_memory_bytes</code>: sum of receive memory (<code>r</code>), for tracking receive-memory trends.</p>
+</li>
+<li>
+<p><code>p4_tcp_socket_send_queued_memory_bytes</code>: sum of queued send memory (<code>w</code>), for tracking send-memory pressure.</p>
+</li>
+<li>
+<p><code>p4_tcp_socket_backlog_memory_bytes</code>: sum of backlog memory (<code>bl</code>), for tracking receive backlog.</p>
+</li>
+<li>
+<p><code>p4_tcp_socket_receive_buffer_utilization_max_ratio</code>: maximum per-socket <code>r / rb</code> (receive memory divided by receive-buffer limit), for identifying connections approaching their limit.</p>
+</li>
+<li>
+<p><code>p4_tcp_socket_drops_observed_total</code>: accumulated increases in socket drops (<code>d</code>), tracked across samples using socket cookies.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Potential checks include alerting on <code>increase(p4_tcp_socket_drops_observed_total[10m]) &gt; 0</code>, investigating receive-buffer utilization above 90% for 10 minutes, and correlating queued send memory with send queues and persist timers. Thresholds should be tuned to the server; high utilization alone does not establish a fault.</p>
+</div>
+<div class="paragraph">
+<p>The drop count is cumulative per socket, so an existing nonzero value is not necessarily recent. A sampled counter would miss drops on sockets that open and close between runs. Missing <code>skmem</code> data should be reported as unavailable rather than treated as zero.</p>
+</div>
 </div>
 </div>
 </div>
@@ -1253,6 +1295,50 @@ names are generated from keys returned by <code>p4d --show-realtime</code>; the
 <td class="tableblock halign-left valign-top"><p class="tableblock">meta db write locks</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_collection_success</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Whether <code>ss</code> TCP collection succeeded (1=yes, 0=no)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_established_connections</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Established TCP connections to p4d</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_send_queue_bytes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Total TCP send queue bytes for p4d connections</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_receive_queue_bytes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Total TCP receive queue bytes for p4d connections</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_max_send_queue_bytes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Largest TCP send queue for a p4d connection</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_persist_connections</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">TCP connections with a persist timer</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_rtt_mean_seconds</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Mean RTT of connections reporting RTT data</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_rtt_max_seconds</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum RTT of connections reporting RTT data</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_rtt_samples</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of connections reporting RTT data</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_retransmitting_connections</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Connections with retransmissions currently pending</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_retransmissions_total</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Retransmission deltas observed since collection began</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_log_size</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Size of P4LOG in bytes</p></td>
 </tr>
@@ -1592,7 +1678,7 @@ names are generated from keys returned by <code>p4d --show-realtime</code>; the
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-12-08 13:46:46 UTC
+Last updated 2026-12-09 14:23:10 UTC
 </div>
 </div>
 </body>
