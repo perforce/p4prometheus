@@ -2,6 +2,7 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "$0")/.." && pwd)"
+grep -Fxq 'kill_stuck_p4_init_pids.sh' "$script_dir/update_files.txt"
 test_dir=$(mktemp -d)
 cleanup() {
     rm -f "$test_dir/bin/curl" "$test_dir/bin/wget" \

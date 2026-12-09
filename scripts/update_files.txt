@@ -6,6 +6,7 @@ update_p4proxyprom.sh
 p4prom_common.sh
 monitor_locks.py
 p4monitor_locks.sh
+kill_stuck_p4_init_pids.sh
 README.md
 get_volume_info.sh
 create_dashboard.py
