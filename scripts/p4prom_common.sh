@@ -77,6 +77,44 @@ download_and_untar () {
     tar zxvf "$fname"
 }
 
+# fetch_repo_script: put a script from the p4prometheus repo into a directory.
+# Normally downloaded from GitHub. In air-gap mode (--local-tarballs-dir) these scripts
+# are not release assets, so they are copied from the directory this installer runs from.
+fetch_repo_script () {
+    local scriptname=$1
+    local dest_dir=$2
+    local dest="${dest_dir}/${scriptname}"
+
+    if [[ -n "${local_tarballs_dir:-}" ]]; then
+        local src="${SCRIPT_DIR}/${scriptname}"
+        [[ -f "$src" ]] || bail "Air-gap mode: expected script not found: $src"
+        msg "Using local script: $src"
+        [[ "$src" -ef "$dest" ]] || cp "$src" "$dest"
+    else
+        msg "downloading $scriptname"
+        wget -q -O "$dest" "https://raw.githubusercontent.com/perforce/p4prometheus/master/scripts/${scriptname}" || \
+            bail "Failed to download ${scriptname}"
+    fi
+}
+
+# ensure_jq: check_for_updates.sh and get_volume_info.sh need jq, which is not installed
+# by default on e.g. RHEL/Rocky 8. Use the host's configured package repos (in an
+# air-gapped environment that means the customer's local mirror). Never fatal.
+ensure_jq () {
+    command -v jq >/dev/null 2>&1 && return 0
+    msg "jq not found; installing with the OS package manager"
+    if command -v dnf >/dev/null 2>&1; then
+        dnf install -y jq >/dev/null 2>&1 || true
+    elif command -v yum >/dev/null 2>&1; then
+        yum install -y jq >/dev/null 2>&1 || true
+    elif command -v apt-get >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y jq >/dev/null 2>&1 || true
+    fi
+    command -v jq >/dev/null 2>&1 || \
+        msg "Warning: could not install jq; check_for_updates.sh and EBS volume info will not work until it is installed"
+    return 0
+}
+
 apply_bin_selinux_context() {
     local bin_file=$1
     if [[ ${SELinuxEnabled:-0} -eq 1 ]]; then
@@ -153,6 +191,12 @@ bootstrap_monitor_python_env () {
     local bootstrap_cmd=""
 
     if [[ -d "$venv_dir" ]]; then
+        return
+    fi
+
+    if [[ -n "${local_tarballs_dir:-}" ]]; then
+        msg "Air-gap mode: skipping uv/.venv bootstrap in ${target_dir} (it downloads from the internet)."
+        msg "  monitor_locks.py will use the system python3; install PyYAML from your OS package mirror (e.g. python3-pyyaml)."
         return
     fi
 
@@ -1384,6 +1428,11 @@ check_aws_cli_version() {
     local install_dir="/tmp/awscliv2-install"
     local pkgs=()
 
+    if [[ -n "${local_tarballs_dir:-}" ]]; then
+        msg "Air-gap mode: skipping AWS CLI v2 check (EBS Throughput data will only be available if AWS CLI v2 is already installed)"
+        return 0
+    fi
+
     if command -v curl >/dev/null 2>&1 && ! is_running_on_aws; then
         msg "Skipping AWS CLI v2 check: host does not appear to be running on AWS"
         return 0
@@ -1419,7 +1468,7 @@ check_aws_cli_version() {
         apt-get remove -y awscli >/dev/null 2>&1 || true
         if [[ ${#pkgs[@]} -gt 0 ]]; then
             # apt-get update -y >/dev/null
-            apt-get install -y "${pkgs[@]}" >/dev/null
+            DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}" >/dev/null
         fi
     else
         bail "Unsupported package manager for automatic AWS CLI installation"
@@ -1438,7 +1487,11 @@ check_aws_cli_version() {
     mkdir -p "$install_dir"
     cd "$install_dir" || bail "Failed to cd to install dir: $install_dir"
 
-    curl -fsSL "$zip_url" -o awscliv2.zip || bail "Failed to download AWS CLI v2 from $zip_url"
+    # EBS Throughput data is optional, so an unreachable download (e.g. no outbound access) is not fatal.
+    if ! curl -fsSL "$zip_url" -o awscliv2.zip; then
+        msg "Warning: Failed to download AWS CLI v2 from $zip_url; skipping (EBS Throughput data will not be collected)"
+        return 0
+    fi
     unzip -q -o awscliv2.zip || bail "Failed to unzip awscliv2.zip"
 
     if [[ -x /usr/local/bin/aws ]]; then

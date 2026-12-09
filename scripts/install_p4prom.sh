@@ -151,7 +151,8 @@ fi
 
 preflight_check_dirs -b "$local_bin_dir" "/usr/local/bin" -m "$metrics_root" "/hxlogs/metrics"
 
-command -v wget 2> /dev/null || bail "Failed to find wget in path"
+# Air-gap installs read local files and never download, so wget is not required there.
+[[ -n "$local_tarballs_dir" ]] || command -v wget 2> /dev/null || bail "Failed to find wget in path"
 
 if command -v getenforce > /dev/null; then
     selinux=$(getenforce)
@@ -401,10 +402,9 @@ install_monitor_locks () {
     # We install in /p4/common/site/bin but need to reference the ultimate path without links for SELinux/systemd
     abs_bin_dir=$(readlink -f "$bin_dir")
     cd "$bin_dir" || bail "Failed to cd to $bin_dir"
+    ensure_jq
     for scriptname in monitor_locks.py p4monitor_locks.sh; do
-        [[ -f "$scriptname" ]] && rm "$scriptname"
-        echo "downloading $scriptname"
-        wget "https://raw.githubusercontent.com/perforce/p4prometheus/master/scripts/$scriptname"
+        fetch_repo_script "$scriptname" "$bin_dir"
         chmod 755 "$scriptname"
         chown "$OSUSER:$OSGROUP" "$scriptname"
         if [[ $SELinuxEnabled -eq 1 ]]; then
@@ -479,8 +479,11 @@ EOF
     systemctl restart "${service_name}.timer"
     systemctl status "${service_name}.timer" --no-pager
 
-    mon_installer="/tmp/_install_mon.sh"
-    cat << EOF > $mon_installer
+    if [[ -n "${local_tarballs_dir:-}" ]]; then
+        msg "Air-gap mode: skipping check_for_updates.sh (it needs GitHub access)"
+    else
+        mon_installer="/tmp/_install_mon.sh"
+        cat << EOF > $mon_installer
 # Download latest versions
 mkdir -p $p4prom_bin_dir
 cd $p4prom_bin_dir
@@ -493,9 +496,10 @@ for scriptname in check_for_updates.sh; do
 done
 EOF
 
-    chmod 755 "$mon_installer"
-    sudo -u "$OSUSER" bash "$mon_installer"
-    sudo -u "$OSUSER" bash -c "cd $p4prom_bin_dir && ./check_for_updates.sh"
+        chmod 755 "$mon_installer"
+        sudo -u "$OSUSER" bash "$mon_installer"
+        sudo -u "$OSUSER" bash -c "cd $p4prom_bin_dir && ./check_for_updates.sh"
+    fi
 
     if [[ $InstallVMAgent -eq 0 ]]; then
         return
