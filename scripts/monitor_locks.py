@@ -1277,7 +1277,11 @@ class P4Monitor(object):
             remove_legacy_metrics_file(self.options.metrics_root, self.logger)
             remove_stale_server_metrics_files(
                 self.options.metrics_root, self.options.sdp_instance, serverid, self.logger)
-        self.notifier = self._load_notifier()
+        config = self._load_config()
+        self.tcp_monitoring = config.get("tcp_monitoring", True)
+        if not isinstance(self.tcp_monitoring, bool):
+            raise ValueError("tcp_monitoring must be a YAML boolean (true or false)")
+        self.notifier = self._load_notifier(config)
 
     def extract_server_info_lines(self, infodata):
         """Extract key server identity lines from `p4 info -s` output."""
@@ -1351,24 +1355,36 @@ class P4Monitor(object):
         ch.setFormatter(formatter)
         self.logger.addHandler(ch)
 
-    def _load_notifier(self):
-        """Load notification config from the YAML file specified by --config, if any."""
+    def _load_config(self):
+        """Load the YAML file specified by --config, if any."""
         cfg_path = getattr(self.options, "config", None)
         if not cfg_path:
-            return None
+            return {}
         if not HAS_YAML:
             self.logger.warning("pyyaml not installed; cannot load config file %s", cfg_path)
-            return None
+            return {}
         try:
             with open(cfg_path, "r") as f:
-                full_cfg = yaml.safe_load(f)
-            notif_cfg = (full_cfg or {}).get("notifications", {})
+                config = yaml.safe_load(f)
+        except (OSError, yaml.YAMLError) as error:
+            self.logger.warning("Could not load config file %s: %s", cfg_path, error)
+            return {}
+        if config is None:
+            return {}
+        if not isinstance(config, dict):
+            raise ValueError("config file must contain a YAML mapping")
+        return config
+
+    def _load_notifier(self, config):
+        """Create a notifier from the loaded configuration."""
+        try:
+            notif_cfg = config.get("notifications", {})
             if notif_cfg:
                 resolve_notification_secret_env(notif_cfg, self.logger)
-                self.logger.info("Loaded notification config from %s", cfg_path)
+                self.logger.info("Loaded notification config from %s", self.options.config)
                 return Notifier(notif_cfg, self.logger)
-        except Exception as e:
-            self.logger.warning("Could not load config file %s: %s", cfg_path, e)
+        except (AttributeError, TypeError, ValueError) as e:
+            self.logger.warning("Could not load notification config from %s: %s", self.options.config, e)
         return None
 
     def run_cmd(self, cmd, get_output=True, timeout=5, stop_on_error=True):
@@ -1669,18 +1685,28 @@ class P4Monitor(object):
             return tcp_metrics
 
         command = ["ss", "-H", "-tineop", "state", "established", "sport", "=", ":{}".format(port)]
-        self.logger.debug("Running: %s", " ".join(command))
-        try:
-            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    universal_newlines=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            self.logger.warning("Could not collect TCP connections with ss: %s", error)
-            return tcp_metrics
-        self.logger.debug("Output:\n%s", result.stdout)
-        if result.returncode:
-            self.logger.warning("ss TCP collection failed (exit %d): %s",
-                                result.returncode, result.stderr.strip())
-            return tcp_metrics
+        for privileged in (True, False):
+            attempt = ["sudo", "-n"] + command if privileged else command
+            self.logger.debug("Running: %s", " ".join(attempt))
+            try:
+                result = subprocess.run(attempt, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        universal_newlines=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                if privileged:
+                    self.logger.warning("Could not run ss with sudo: %s; retrying without sudo", error)
+                    continue
+                self.logger.warning("Could not collect TCP connections with ss: %s", error)
+                return tcp_metrics
+            self.logger.debug("Output:\n%s", result.stdout)
+            if result.returncode:
+                if privileged:
+                    self.logger.warning("sudo ss failed (exit %d): %s; retrying without sudo",
+                                        result.returncode, result.stderr.strip())
+                    continue
+                self.logger.warning("ss TCP collection failed (exit %d): %s",
+                                    result.returncode, result.stderr.strip())
+                return tcp_metrics
+            break
         if result.stderr.strip():
             self.logger.warning("ss TCP collection reported: %s", result.stderr.strip())
 
@@ -1921,13 +1947,15 @@ class P4Monitor(object):
         mondata = self.run_cmd(
             '{0} -F "%id%|%prog%|%runstate% %user% %elapsed% %function% %args%" monitor show -ale'.format(p4cmd))
         metrics = self.findLocks(lockdata, mondata)
-        metrics.tcp = self.collectTcpMetrics(os.environ.get("P4PORT"))
-        self.writeLog(self.formatTcpLog(metrics.tcp, metrics.monitorCommands))
+        if self.tcp_monitoring:
+            metrics.tcp = self.collectTcpMetrics(os.environ.get("P4PORT"))
+            self.writeLog(self.formatTcpLog(metrics.tcp, metrics.monitorCommands))
         self.writeLog(self.formatLog(metrics))
         timestamp = self.now.strftime("%Y-%m-%d %H:%M:%S ")
         blines, verbose_tree, tree_context = self.findBlockers(metrics)
         self.writeLog([timestamp + x for x in blines])
-        self.writeLog(self.formatTcpAnalysis(metrics.tcp, metrics.monitorCommands))
+        if self.tcp_monitoring:
+            self.writeLog(self.formatTcpAnalysis(metrics.tcp, metrics.monitorCommands))
         self.writeMetrics(self.formatMetrics(metrics))
         if self.notifier:
             force = getattr(self.options, 'notify_test', False)

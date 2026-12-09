@@ -783,6 +783,12 @@ for ordering, notifications, and interactions with memory limits.</p>
 <p>The collector also samples established TCP connections to the configured <code>P4PORT</code> using <code>ss</code>. It reports per-server connection, queue, persist-timer, RTT, and retransmission metrics. Socket details, including the matching <code>p4 monitor show</code> user, command, and program when available, are written to the monitor log; socket and process details are not Prometheus labels. <code>p4_tcp_collection_success</code> is <code>0</code> when <code>ss</code> cannot be run or its output cannot be parsed. The retransmission counter is accumulated from socket-cookie deltas and begins at the first successful sample.</p>
 </div>
 <div class="paragraph">
+<p>TCP monitoring is enabled by default. To disable its <code>ss</code> collection, log entries, and metrics, set <code>tcp_monitoring: false</code> in the YAML configuration passed to <code>p4monitor_locks.sh</code> with <code>-c</code>. Existing TCP state is retained; after re-enabling, the next sample is compared with the last saved sample.</p>
+</div>
+<div class="paragraph">
+<p>For process identification, the collector first tries <code>ss</code> with non-interactive <code>sudo</code>; if that fails, it logs a warning and retries without sudo. Privileged collection requires the service user to have appropriate passwordless sudo permission for <code>ss</code>. Without sufficient process visibility, socket metrics can still be collected, but PID, user, command, and program may be unknown.</p>
+</div>
+<div class="paragraph">
 <p>The log includes a TCP summary and an analysis of potentially problematic connections. The analysis flags a persist timer or an increase in retransmissions, and flags send queues of at least 1 MiB or RTT of at least 150 ms when observed in two consecutive successful samples. These are investigation hints, not diagnoses. Comparisons use the previous successful sample from a per-server state file in the metrics directory, matching socket cookie and endpoints; new or unmatched sockets cannot be compared. Connections that begin and end between samples are not observed.</p>
 </div>
 <div class="paragraph">
@@ -1678,7 +1684,7 @@ names are generated from keys returned by <code>p4d --show-realtime</code>; the
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-12-09 14:23:10 UTC
+Last updated 2026-12-09 14:59:38 UTC
 </div>
 </div>
 </body>

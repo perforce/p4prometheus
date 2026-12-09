@@ -11,6 +11,17 @@ COMMON_SCRIPT = os.path.join(SCRIPT_DIR, "p4prom_common.sh")
 
 
 class TestP4PromCommon(unittest.TestCase):
+    def test_default_lock_config_includes_tcp_switch(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            config_path = os.path.join(temporary_directory, "p4monitor_locks.yaml")
+            result = subprocess.run(
+                ["bash", "-c", 'source "$1"; write_default_p4monitor_locks_config "$2"',
+                 "bash", COMMON_SCRIPT, config_path],
+                check=False, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with open(config_path, encoding="utf-8") as file_handle:
+                self.assertIn("\ntcp_monitoring: true\n", file_handle.read())
+
     def run_lock_secret_migration(self, config_path, secrets_path, function_name):
         command = """
 set -e

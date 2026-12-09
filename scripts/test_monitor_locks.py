@@ -38,6 +38,53 @@ class TestMonitorMetrics(unittest.TestCase):
     def tearDown(self):
         pass
 
+    @unittest.skipUnless(monitor_locks.HAS_YAML, "PyYAML is required for config tests")
+    def testTcpMonitoringConfiguration(self):
+        with tempfile.TemporaryDirectory() as test_dir:
+            config_file = os.path.join(test_dir, "config.yaml")
+            for content, expected in (("", True), ("tcp_monitoring: true\n", True),
+                                      ("tcp_monitoring: false\n", False)):
+                with self.subTest(content=content):
+                    with open(config_file, "w") as file_handle:
+                        file_handle.write(content + "notifications:\n  min_blocked_commands: 17\n")
+                    obj = P4Monitor("--config", config_file)
+                    self.assertIs(obj.tcp_monitoring, expected)
+                    self.assertEqual(17, obj.notifier.min_blocked)
+            with open(config_file, "w") as file_handle:
+                file_handle.write('tcp_monitoring: "false"\n')
+            with self.assertRaisesRegex(ValueError, "tcp_monitoring must be a YAML boolean"):
+                P4Monitor("--config", config_file)
+        self.assertTrue(P4Monitor().tcp_monitoring)
+
+    @unittest.skipUnless(monitor_locks.HAS_YAML, "PyYAML is required for config tests")
+    def testDisabledTcpMonitoringKeepsLockCollection(self):
+        with tempfile.TemporaryDirectory() as test_dir:
+            config_file = os.path.join(test_dir, "config.yaml")
+            with open(config_file, "w") as file_handle:
+                file_handle.write("tcp_monitoring: false\n")
+            obj = P4Monitor("--config", config_file, "--metrics-root", test_dir)
+            obj.notifier = mock.Mock()
+            state_file = os.path.join(test_dir, obj.metrics_file + ".tcp-state.json")
+            with open(state_file, "w") as file_handle:
+                file_handle.write("saved state")
+            with mock.patch.dict(os.environ, {"P4BIN": "p4", "P4USER": "p4sdp", "P4PORT": "1666"}):
+                with mock.patch.object(obj, "run_cmd", side_effect=[
+                    "lslocks from util-linux 2.40", "{}", "", "420 R fred 00:00:10 sync //..."
+                ]), mock.patch.object(obj, "collectTcpMetrics") as collect_tcp, \
+                        mock.patch.object(obj, "writeLog") as write_log, \
+                        mock.patch.object(obj, "writeMetrics") as write_metrics:
+                    obj.run()
+
+            collect_tcp.assert_not_called()
+            log_lines = [line for call in write_log.call_args_list for line in call[0][0]]
+            self.assertFalse(any("TCP" in line for line in log_lines))
+            metric_lines = write_metrics.call_args[0][0]
+            self.assertTrue(any(line.startswith("p4_locks_cmds_blocked") for line in metric_lines))
+            self.assertFalse(any("p4_tcp_" in line for line in metric_lines))
+            obj.notifier.maybe_notify.assert_called_once()
+            with open(state_file) as file_handle:
+                self.assertEqual("saved state", file_handle.read())
+
     def testSdpMetricsFileNameAndLegacyCleanup(self):
         self.assertEqual("locks-1-p4d_edge_hq.prom", get_metrics_file_name("1", "p4d_edge_hq"))
         self.assertEqual("locks.prom", get_metrics_file_name(None, ""))
@@ -247,7 +294,9 @@ class TestMonitorMetrics(unittest.TestCase):
             self.assertEqual(1, metrics.collection_success)
             self.assertEqual(1, metrics.established_connections)
             self.assertEqual(":1666", run.call_args[0][0][-1])
-            self.assertTrue(any("Running: ss -H -tineop state established sport = :1666" in line
+            self.assertEqual(["sudo", "-n", "ss"], run.call_args[0][0][:3])
+            self.assertEqual(1, run.call_count)
+            self.assertTrue(any("Running: sudo -n ss -H -tineop state established sport = :1666" in line
                                 for line in logs.output))
             self.assertTrue(any("Output:\n" + output in line for line in logs.output))
             state_file = os.path.join(metrics_dir, obj.metrics_file + ".tcp-state.json")
@@ -260,11 +309,37 @@ class TestMonitorMetrics(unittest.TestCase):
                     failed_metrics = obj.collectTcpMetrics("1666")
             self.assertTrue(any("Output:\npartial output\n" in line for line in logs.output))
             self.assertTrue(any("ss TCP collection failed" in line for line in logs.output))
+            self.assertTrue(any("retrying without sudo" in line for line in logs.output))
             metric_state = MonitorMetrics()
             metric_state.tcp = failed_metrics
             tcp_lines = [line for line in obj.formatMetrics(metric_state)
                          if line.startswith("p4_tcp_") and not line.startswith("#")]
             self.assertEqual(["p4_tcp_collection_success 0"], tcp_lines)
+
+    def testTcpCollectionFallsBackWithoutSudo(self):
+        output = '0 0 10.0.0.1:1666 10.0.0.2:45678 sk:abcd\n'
+        failed = mock.Mock(returncode=1, stdout="", stderr="password required")
+        completed = mock.Mock(returncode=0, stdout=output, stderr="")
+        failures = [
+            failed,
+            FileNotFoundError("sudo not found"),
+            monitor_locks.subprocess.TimeoutExpired("sudo", 10),
+        ]
+        with tempfile.TemporaryDirectory() as metrics_dir:
+            obj = P4Monitor()
+            obj.options.metrics_root = metrics_dir
+            for failure in failures:
+                with self.subTest(failure=failure):
+                    with mock.patch.object(monitor_locks.subprocess, "run",
+                                           side_effect=[failure, completed]) as run:
+                        with self.assertLogs(obj.logger, level="DEBUG") as logs:
+                            metrics = obj.collectTcpMetrics("1666")
+                    self.assertEqual(1, metrics.collection_success)
+                    self.assertEqual(1, metrics.established_connections)
+                    self.assertEqual(["sudo", "-n", "ss"], run.call_args_list[0][0][0][:3])
+                    self.assertEqual("ss", run.call_args_list[1][0][0][0])
+                    self.assertTrue(any("retrying without sudo" in line for line in logs.output))
+                    self.assertTrue(any("Running: ss -H -tineop" in line for line in logs.output))
 
     def testFindLocks(self):
         """Check parsing of lockdata"""

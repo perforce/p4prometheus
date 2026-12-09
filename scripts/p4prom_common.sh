@@ -950,6 +950,9 @@ write_default_p4monitor_locks_config() {
 # Keep credentials in p4monitor_locks.env (created with mode 0600 by the installer)
 # and reference them with the explicit *_env settings below.
 
+# Set to false to skip TCP collection, TCP log entries, and TCP metrics.
+tcp_monitoring: true
+
 notifications:
     # Minimum number of blocked commands before any notification is sent.
     min_blocked_commands: 30

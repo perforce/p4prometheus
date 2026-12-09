@@ -185,6 +185,10 @@ Linux lock monitoring requires `lslocks`; `ss` from iproute2 is used for TCP met
 
 The collector also samples established TCP connections to the configured `P4PORT` using `ss`. It reports per-server connection, queue, persist-timer, RTT, and retransmission metrics. Socket details, including the matching `p4 monitor show` user, command, and program when available, are written to the monitor log; socket and process details are not Prometheus labels. `p4_tcp_collection_success` is `0` when `ss` cannot be run or its output cannot be parsed. The retransmission counter is accumulated from socket-cookie deltas and begins at the first successful sample.
 
+TCP monitoring is enabled by default. To disable its `ss` collection, log entries, and metrics, set `tcp_monitoring: false` in the YAML configuration passed to `p4monitor_locks.sh` with `-c`. Existing TCP state is retained; after re-enabling, the next sample is compared with the last saved sample.
+
+For process identification, the collector first tries `ss` with non-interactive `sudo`; if that fails, it logs a warning and retries without sudo. Privileged collection requires the service user to have appropriate passwordless sudo permission for `ss`. Without sufficient process visibility, socket metrics can still be collected, but PID, user, command, and program may be unknown.
+
 The log includes a TCP summary and an analysis of potentially problematic connections. The analysis flags a persist timer or an increase in retransmissions, and flags send queues of at least 1 MiB or RTT of at least 150 ms when observed in two consecutive successful samples. These are investigation hints, not diagnoses. Comparisons use the previous successful sample from a per-server state file in the metrics directory, matching socket cookie and endpoints; new or unmatched sockets cannot be compared. Connections that begin and end between samples are not observed.
 
 The detailed lock-monitoring installation and troubleshooting information is in link:P4Prometheus_Installation.adoc[P4Prometheus Installation].
