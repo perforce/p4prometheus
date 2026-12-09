@@ -52,8 +52,8 @@ def parse_ss(output):
         record["cookie"] = cookie.group(1) if cookie else None
         record["rtt"] = float(rtt.group(1)) if rtt else None
         record["rttvar"] = float(rtt.group(2)) if rtt else None
-        record["retrans_current"] = int(retrans.group(1)) if retrans else None
-        record["retrans_total"] = int(retrans.group(2)) if retrans else None
+        record["retrans_current"] = int(retrans.group(1)) if retrans else 0
+        record["retrans_total"] = int(retrans.group(2)) if retrans else 0
         record["timer"] = timer.group(1) if timer else None
         record["process"] = process.group(0) if process else None
     return records
@@ -102,6 +102,29 @@ def positive_float(value):
     return number
 
 
+def run_ss(command):
+    """Run ss with sudo when possible, then retry without sudo."""
+    for privileged in (True, False):
+        attempt = ["sudo", "-n"] + command if privileged else command
+        try:
+            result = subprocess.run(attempt, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    universal_newlines=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            if privileged:
+                print("sudo ss unavailable: {}; retrying without sudo".format(error), file=sys.stderr)
+                continue
+            raise
+        if result.returncode:
+            error = result.stderr.strip() or "exit {}".format(result.returncode)
+            if privileged:
+                print("sudo ss failed: {}; retrying without sudo".format(error), file=sys.stderr)
+                continue
+            raise subprocess.CalledProcessError(result.returncode, command,
+                                                output=result.stdout, stderr=result.stderr)
+        return result
+    raise RuntimeError("ss command unexpectedly exhausted sudo and fallback attempts")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=positive_int, default=1666, help="local server port (default: 1666)")
@@ -117,13 +140,12 @@ def main():
 
     previous = {}
     command = ["ss", "-H", "-tineop", "state", "established", "sport", "=", ":{}".format(args.port)]
-    print("n/a means unavailable or no comparable previous sample; flags are investigation hints, not diagnoses.")
+    print("n/a means unavailable RTT/timer data or no comparable previous sample; retrans=0 means no retransmissions reported.")
     for sample in range(args.count):
         if sample:
             time.sleep(args.interval)
         try:
-            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    universal_newlines=True, check=True)
+            result = run_ss(command)
             if result.stderr:
                 print("ss: " + result.stderr.strip(), file=sys.stderr)
             records = parse_ss(result.stdout)

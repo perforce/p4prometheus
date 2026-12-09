@@ -23,7 +23,8 @@ class TestInspectTCPConnections(unittest.TestCase):
         self.assertEqual(first["rtt"], 61.783)
         self.assertEqual(first["cookie"], "abcd")
         self.assertEqual(second["peer"], "[2001:db8::2]:33058")
-        self.assertIsNone(second["retrans_total"])
+        self.assertEqual(second["retrans_current"], 0)
+        self.assertEqual(second["retrans_total"], 0)
 
     def test_compare_and_reused_socket(self):
         def sample(cookie, sendq, retrans, rtt=200):
@@ -68,6 +69,20 @@ class TestInspectTCPConnections(unittest.TestCase):
         self.assertTrue(kwargs["universal_newlines"])
         self.assertNotIn("capture_output", kwargs)
         self.assertNotIn("text", kwargs)
+
+    def test_run_ss_retries_without_sudo(self):
+        sudo_failure = subprocess.CompletedProcess(
+            args=["sudo", "-n", "ss"], returncode=1, stdout="", stderr="a password is required")
+        success = subprocess.CompletedProcess(args=["ss"], returncode=0, stdout="", stderr="")
+        with mock.patch.object(inspect_tcp_connections.subprocess, "run",
+                               side_effect=[sudo_failure, success]) as run:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                result = inspect_tcp_connections.run_ss(["ss", "-H"])
+
+        self.assertEqual(result, success)
+        self.assertEqual(run.call_args_list[0][0][0][:2], ["sudo", "-n"])
+        self.assertEqual(run.call_args_list[1][0][0], ["ss", "-H"])
+        self.assertIn("retrying without sudo", stderr.getvalue())
 
 
 if __name__ == "__main__":
