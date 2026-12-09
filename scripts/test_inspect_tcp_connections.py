@@ -1,5 +1,10 @@
+import contextlib
+import io
+import subprocess
 import unittest
+from unittest import mock
 
+import inspect_tcp_connections
 from inspect_tcp_connections import analyze, parse_ss
 
 
@@ -47,6 +52,22 @@ class TestInspectTCPConnections(unittest.TestCase):
     def test_unrecognized_output_is_an_error(self):
         with self.assertRaises(ValueError):
             parse_ss("unexpected output\n")
+
+    def test_subprocess_arguments_support_python_36(self):
+        completed = subprocess.CompletedProcess(args=["ss"], returncode=0, stdout="", stderr="")
+        with mock.patch.object(inspect_tcp_connections.subprocess, "run", return_value=completed) as run:
+            with mock.patch.object(inspect_tcp_connections.sys, "argv",
+                                   ["inspect_tcp_connections.py", "--count", "1"]):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(inspect_tcp_connections.main(), 0)
+
+        args, kwargs = run.call_args
+        self.assertIn("stdout", kwargs)
+        self.assertEqual(kwargs["stdout"], subprocess.PIPE)
+        self.assertEqual(kwargs["stderr"], subprocess.PIPE)
+        self.assertTrue(kwargs["universal_newlines"])
+        self.assertNotIn("capture_output", kwargs)
+        self.assertNotIn("text", kwargs)
 
 
 if __name__ == "__main__":
