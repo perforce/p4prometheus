@@ -212,6 +212,14 @@ the `.env` file after an upgrade; do not leave credential literals in YAML.
 `p4metrics.env` similarly supports `P4METRICS_SLACK_WEBHOOK_URL` and
 `P4METRICS_SLACK_BOT_TOKEN`.
 
+## TCP Monitoring Logs
+
+`tcp_monitoring` enables TCP collection and metrics by default. Potential
+problem connections are logged when detected. Set `tcp_monitoring_verbose: true`
+in `p4monitor_locks.yaml` to also log the summary of all connections and, at
+DEBUG level, the raw `ss` output. Set `tcp_monitoring: false` to disable TCP
+collection, metrics, and logging.
+
 ## Testing Lock Notifications
 
 First enable and configure the desired notification channel in

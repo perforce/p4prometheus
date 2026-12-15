@@ -953,6 +953,10 @@ write_default_p4monitor_locks_config() {
 # Set to false to skip TCP collection, TCP log entries, and TCP metrics.
 tcp_monitoring: true
 
+# Log all TCP connections, and raw ss output at DEBUG level.
+# Potential problem connections are logged regardless of this setting.
+tcp_monitoring_verbose: false
+
 notifications:
     # Minimum number of blocked commands before any notification is sent.
     min_blocked_commands: 30

@@ -42,26 +42,33 @@ class TestMonitorMetrics(unittest.TestCase):
     def testTcpMonitoringConfiguration(self):
         with tempfile.TemporaryDirectory() as test_dir:
             config_file = os.path.join(test_dir, "config.yaml")
-            for content, expected in (("", True), ("tcp_monitoring: true\n", True),
-                                      ("tcp_monitoring: false\n", False)):
+            for content, expected, verbose in (
+                    ("", True, False), ("tcp_monitoring: true\n", True, False),
+                    ("tcp_monitoring: false\n", False, False),
+                    ("tcp_monitoring_verbose: true\n", True, True),
+                    ("tcp_monitoring_verbose: false\n", True, False)):
                 with self.subTest(content=content):
                     with open(config_file, "w") as file_handle:
                         file_handle.write(content + "notifications:\n  min_blocked_commands: 17\n")
                     obj = P4Monitor("--config", config_file)
                     self.assertIs(obj.tcp_monitoring, expected)
+                    self.assertIs(obj.tcp_monitoring_verbose, verbose)
                     self.assertEqual(17, obj.notifier.min_blocked)
-            with open(config_file, "w") as file_handle:
-                file_handle.write('tcp_monitoring: "false"\n')
-            with self.assertRaisesRegex(ValueError, "tcp_monitoring must be a YAML boolean"):
-                P4Monitor("--config", config_file)
+            for key in ("tcp_monitoring", "tcp_monitoring_verbose"):
+                with self.subTest(invalid=key):
+                    with open(config_file, "w") as file_handle:
+                        file_handle.write('{}: "false"\n'.format(key))
+                    with self.assertRaisesRegex(ValueError, key + " must be a YAML boolean"):
+                        P4Monitor("--config", config_file)
         self.assertTrue(P4Monitor().tcp_monitoring)
+        self.assertFalse(P4Monitor().tcp_monitoring_verbose)
 
     @unittest.skipUnless(monitor_locks.HAS_YAML, "PyYAML is required for config tests")
     def testDisabledTcpMonitoringKeepsLockCollection(self):
         with tempfile.TemporaryDirectory() as test_dir:
             config_file = os.path.join(test_dir, "config.yaml")
             with open(config_file, "w") as file_handle:
-                file_handle.write("tcp_monitoring: false\n")
+                file_handle.write("tcp_monitoring: false\ntcp_monitoring_verbose: true\n")
             obj = P4Monitor("--config", config_file, "--metrics-root", test_dir)
             obj.notifier = mock.Mock()
             state_file = os.path.join(test_dir, obj.metrics_file + ".tcp-state.json")
@@ -223,6 +230,8 @@ class TestMonitorMetrics(unittest.TestCase):
             changed_socket = sample(30, 1048576, 150, cookie="ef01")
             self.assertEqual(16, changed_socket.retransmissions_total)
             self.assertEqual([], changed_socket.connections[0]["flags"])
+            self.assertEqual([], obj.formatTcpAnalysis(changed_socket, {}))
+            obj.tcp_monitoring_verbose = True
             self.assertIn("No potential TCP problem connections", obj.formatTcpAnalysis(
                 changed_socket, {})[1])
 
@@ -253,6 +262,7 @@ class TestMonitorMetrics(unittest.TestCase):
 
     def testRunWritesTcpSummaryBeforeAnalysis(self):
         obj = P4Monitor()
+        obj.tcp_monitoring_verbose = True
         tcp_metrics = aggregate_tcp_metrics(parse_ss_output(
             '0 0 10.0.0.1:1666 10.0.0.2:45678 timer:(persist,1sec,0) '
             'users:(("p4d",pid=420,fd=6))\n'))
@@ -280,6 +290,31 @@ class TestMonitorMetrics(unittest.TestCase):
             self.assertIn('"%id%|%prog%|%runstate% %user% %elapsed% %function% %args%" monitor show -ale',
                           run_cmd.call_args_list[-1][0][0])
 
+    def testRunLogsOnlyTcpProblemsByDefault(self):
+        obj = P4Monitor()
+        tcp_metrics = aggregate_tcp_metrics(parse_ss_output(
+            '0 0 10.0.0.1:1666 10.0.0.2:45678 timer:(persist,1sec,0) '
+            'users:(("p4d",pid=420,fd=6))\n'
+            '0 0 10.0.0.1:1666 10.0.0.3:45679 sk:abcd\n'))
+        with tempfile.TemporaryDirectory() as state_dir:
+            update_tcp_retransmission_counter(tcp_metrics, os.path.join(state_dir, "state"),
+                                              obj.logger)
+            with mock.patch.dict(os.environ, {"P4BIN": "p4", "P4USER": "p4sdp", "P4PORT": "1666"}):
+                with mock.patch.object(obj, "run_cmd", side_effect=[
+                    "lslocks from util-linux 2.40", "{}", "",
+                    "420|P4 Command Line Client|R fred 00:00:10 sync //..."
+                ]), mock.patch.object(obj, "collectTcpMetrics", return_value=tcp_metrics), \
+                        mock.patch.object(obj, "writeLog") as write_log, \
+                        mock.patch.object(obj, "writeMetrics") as write_metrics:
+                    obj.run()
+
+            logs = [line for call in write_log.call_args_list for line in call[0][0]]
+            self.assertFalse(any("Summary TCP data" in line for line in logs))
+            self.assertTrue(any("persist (peer receive window closed)" in line and "user='fred'" in line
+                                for line in logs))
+            self.assertFalse(any("10.0.0.3:45679" in line for line in logs))
+            self.assertIn("p4_tcp_established_connections 2", write_metrics.call_args[0][0])
+
     def testTcpCollectionCommandAndFailureMetrics(self):
         output = '0 0 10.0.0.1:1666 10.0.0.2:45678 sk:abcd\n  cubic rtt:50/1\n'
         with tempfile.TemporaryDirectory() as metrics_dir:
@@ -298,7 +333,7 @@ class TestMonitorMetrics(unittest.TestCase):
             self.assertEqual(1, run.call_count)
             self.assertTrue(any("Running: sudo -n ss -H -tineop state established sport = :1666" in line
                                 for line in logs.output))
-            self.assertTrue(any("Output:\n" + output in line for line in logs.output))
+            self.assertFalse(any("Output:\n" + output in line for line in logs.output))
             state_file = os.path.join(metrics_dir, obj.metrics_file + ".tcp-state.json")
             self.assertTrue(os.path.exists(state_file))
             self.assertEqual(0o600, os.stat(state_file).st_mode & 0o777)
@@ -307,9 +342,14 @@ class TestMonitorMetrics(unittest.TestCase):
             with mock.patch.object(monitor_locks.subprocess, "run", return_value=failed):
                 with self.assertLogs(obj.logger, level="DEBUG") as logs:
                     failed_metrics = obj.collectTcpMetrics("1666")
-            self.assertTrue(any("Output:\npartial output\n" in line for line in logs.output))
+            self.assertFalse(any("Output:\npartial output\n" in line for line in logs.output))
             self.assertTrue(any("ss TCP collection failed" in line for line in logs.output))
             self.assertTrue(any("retrying without sudo" in line for line in logs.output))
+            obj.tcp_monitoring_verbose = True
+            with mock.patch.object(monitor_locks.subprocess, "run", return_value=completed):
+                with self.assertLogs(obj.logger, level="DEBUG") as logs:
+                    obj.collectTcpMetrics("1666")
+            self.assertTrue(any("Output:\n" + output in line for line in logs.output))
             metric_state = MonitorMetrics()
             metric_state.tcp = failed_metrics
             tcp_lines = [line for line in obj.formatMetrics(metric_state)

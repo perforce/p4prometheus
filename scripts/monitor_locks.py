@@ -1281,6 +1281,9 @@ class P4Monitor(object):
         self.tcp_monitoring = config.get("tcp_monitoring", True)
         if not isinstance(self.tcp_monitoring, bool):
             raise ValueError("tcp_monitoring must be a YAML boolean (true or false)")
+        self.tcp_monitoring_verbose = config.get("tcp_monitoring_verbose", False)
+        if not isinstance(self.tcp_monitoring_verbose, bool):
+            raise ValueError("tcp_monitoring_verbose must be a YAML boolean (true or false)")
         self.notifier = self._load_notifier(config)
 
     def extract_server_info_lines(self, infodata):
@@ -1697,7 +1700,8 @@ class P4Monitor(object):
                     continue
                 self.logger.warning("Could not collect TCP connections with ss: %s", error)
                 return tcp_metrics
-            self.logger.debug("Output:\n%s", result.stdout)
+            if self.tcp_monitoring_verbose:
+                self.logger.debug("Output:\n%s", result.stdout)
             if result.returncode:
                 if privileged:
                     self.logger.warning("sudo ss failed (exit %d): %s; retrying without sudo",
@@ -1767,6 +1771,8 @@ class P4Monitor(object):
                     monitor_pid.cmd if monitor_pid else "unknown",
                     monitor_pid.prog if monitor_pid else "unknown", "; ".join(flags)))
         if len(lines) == 1:
+            if not self.tcp_monitoring_verbose:
+                return []
             lines.append("{} No potential TCP problem connections detected".format(prefix))
         lines.append("")
         return lines
@@ -1949,13 +1955,16 @@ class P4Monitor(object):
         metrics = self.findLocks(lockdata, mondata)
         if self.tcp_monitoring:
             metrics.tcp = self.collectTcpMetrics(os.environ.get("P4PORT"))
-            self.writeLog(self.formatTcpLog(metrics.tcp, metrics.monitorCommands))
+            if self.tcp_monitoring_verbose:
+                self.writeLog(self.formatTcpLog(metrics.tcp, metrics.monitorCommands))
         self.writeLog(self.formatLog(metrics))
         timestamp = self.now.strftime("%Y-%m-%d %H:%M:%S ")
         blines, verbose_tree, tree_context = self.findBlockers(metrics)
         self.writeLog([timestamp + x for x in blines])
         if self.tcp_monitoring:
-            self.writeLog(self.formatTcpAnalysis(metrics.tcp, metrics.monitorCommands))
+            tcp_analysis = self.formatTcpAnalysis(metrics.tcp, metrics.monitorCommands)
+            if tcp_analysis:
+                self.writeLog(tcp_analysis)
         self.writeMetrics(self.formatMetrics(metrics))
         if self.notifier:
             force = getattr(self.options, 'notify_test', False)

@@ -20,7 +20,9 @@ class TestP4PromCommon(unittest.TestCase):
                 check=False, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             with open(config_path, encoding="utf-8") as file_handle:
-                self.assertIn("\ntcp_monitoring: true\n", file_handle.read())
+                config = file_handle.read()
+                self.assertIn("\ntcp_monitoring: true\n", config)
+                self.assertIn("\ntcp_monitoring_verbose: false\n", config)
 
     def run_lock_secret_migration(self, config_path, secrets_path, function_name):
         command = """
