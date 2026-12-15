@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="generator" content="Asciidoctor 2.0.20">
+<meta name="generator" content="Asciidoctor 2.0.22">
 <meta name="author" content="Perforce Professional Services">
 <title>Perforce P4Prometheus - Overview</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Open+Sans:300,300italic,400,400italic,600,600italic%7CNoto+Serif:400,400italic,700,700italic%7CDroid+Sans+Mono:400,700">
@@ -141,7 +141,7 @@ p a>code:hover{color:rgba(0,0,0,.9)}
 #content::before{content:none}
 #header>h1:first-child{color:rgba(0,0,0,.85);margin-top:2.25rem;margin-bottom:0}
 #header>h1:first-child+#toc{margin-top:8px;border-top:1px solid #dddddf}
-#header>h1:only-child,body.toc2 #header>h1:nth-last-child(2){border-bottom:1px solid #dddddf;padding-bottom:8px}
+#header>h1:only-child{border-bottom:1px solid #dddddf;padding-bottom:8px}
 #header .details{border-bottom:1px solid #dddddf;line-height:1.45;padding-top:.25em;padding-bottom:.25em;padding-left:.25em;color:rgba(0,0,0,.6);display:flex;flex-flow:row wrap}
 #header .details span:first-child{margin-left:-.125em}
 #header .details span.email a{color:rgba(0,0,0,.85)}
@@ -163,6 +163,7 @@ p a>code:hover{color:rgba(0,0,0,.9)}
 #toctitle{color:#7a2518;font-size:1.2em}
 @media screen and (min-width:768px){#toctitle{font-size:1.375em}
 body.toc2{padding-left:15em;padding-right:0}
+body.toc2 #header>h1:nth-last-child(2){border-bottom:1px solid #dddddf;padding-bottom:8px}
 #toc.toc2{margin-top:0!important;background:#f8f8f7;position:fixed;width:15em;left:0;top:0;border-right:1px solid #e7e7e9;border-top-width:0!important;border-bottom-width:0!important;z-index:1000;padding:1.25em 1em;height:100%;overflow:auto}
 #toc.toc2 #toctitle{margin-top:0;margin-bottom:.8rem;font-size:1.2em}
 #toc.toc2>ul{font-size:.9em;margin-bottom:0}
@@ -328,7 +329,7 @@ a.image{text-decoration:none;display:inline-block}
 a.image object{pointer-events:none}
 sup.footnote,sup.footnoteref{font-size:.875em;position:static;vertical-align:super}
 sup.footnote a,sup.footnoteref a{text-decoration:none}
-sup.footnote a:active,sup.footnoteref a:active{text-decoration:underline}
+sup.footnote a:active,sup.footnoteref a:active,#footnotes .footnote a:first-of-type:active{text-decoration:underline}
 #footnotes{padding-top:.75em;padding-bottom:.75em;margin-bottom:.625em}
 #footnotes hr{width:20%;min-width:6.25em;margin:-.25em 0 .75em;border-width:1px 0 0}
 #footnotes .footnote{padding:0 .375em 0 .225em;line-height:1.3334;font-size:.875em;margin-left:1.2em;margin-bottom:.2em}
@@ -456,7 +457,11 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <ul class="sectlevel2">
 <li><a href="#_p4prometheus_metrics">5.1. p4prometheus Metrics</a></li>
 <li><a href="#_p4metrics_metrics">5.2. p4metrics Metrics</a></li>
-<li><a href="#_lock_metrics">5.3. Lock Metrics</a></li>
+<li><a href="#_lock_metrics">5.3. Lock Metrics</a>
+<ul class="sectlevel3">
+<li><a href="#_potential_enhancement_tcp_socket_memory">5.3.1. Potential Enhancement: TCP Socket Memory</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li><a href="#_related_tools">6. Related Tools</a></li>
@@ -476,7 +481,7 @@ body.book #toc,body.book #preamble,body.book h1.sect0,body.book .sect1>h2{page-b
 <h2 id="_preface">Preface</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>P4Prometheus integrates Perforce P4 Server (<code>p4d</code>) with <a href="https://prometheus.io/">Prometheus</a> and related monitoring tools. It collects real-time metrics from <code>p4d</code> logs, <code>p4 monitor</code>, and related sources, then exposes them for Prometheus collection and Grafana dashboards. The metrics can also drive system alerting.</p>
+<p>P4Prometheus integrates Perforce Helix Core Server (<code>p4d</code>) with <a href="https://prometheus.io/">Prometheus</a> and related monitoring tools. It collects real-time metrics from <code>p4d</code> logs, <code>p4 monitor</code>, and related sources, then exposes them for Prometheus collection and Grafana dashboards. The metrics can also drive system alerting.</p>
 </div>
 <div class="paragraph">
 <p>The <code>p4prometheus</code> service continuously parses <code>p4d</code> logs and writes Prometheus textfile-collector metrics. Other project components interrogate <code>p4d</code> and associated logs for supplementary metrics.</p>
@@ -756,7 +761,7 @@ for ordering, notifications, and interactions with memory limits.</p>
 <div class="sect2">
 <h3 id="_lock_metrics">5.3. Lock Metrics</h3>
 <div class="paragraph">
-<p>Linux lock monitoring requires <code>lslocks</code>. <code>p4monitor_locks.sh</code> invokes <code>monitor_locks.py</code>, which relates operating-system locks to <code>p4 monitor show</code> results. It reports:</p>
+<p>Linux lock monitoring requires <code>lslocks</code>; <code>ss</code> from iproute2 is used for TCP metrics. <code>p4monitor_locks.sh</code> invokes <code>monitor_locks.py</code>, which relates operating-system locks to <code>p4 monitor show</code> results. It reports:</p>
 </div>
 <div class="ulist">
 <ul>
@@ -775,7 +780,51 @@ for ordering, notifications, and interactions with memory limits.</p>
 </ul>
 </div>
 <div class="paragraph">
+<p>The collector also samples established TCP connections to the configured <code>P4PORT</code> using <code>ss</code>. It reports per-server connection, queue, persist-timer, RTT, and retransmission metrics. Socket details, including the matching <code>p4 monitor show</code> user, command, and program when available, are written to the monitor log; socket and process details are not Prometheus labels. <code>p4_tcp_collection_success</code> is <code>0</code> when <code>ss</code> cannot be run or its output cannot be parsed. The retransmission counter is accumulated from socket-cookie deltas and begins at the first successful sample.</p>
+</div>
+<div class="paragraph">
+<p>TCP monitoring is enabled by default. To disable its <code>ss</code> collection, log entries, and metrics, set <code>tcp_monitoring: false</code> in the YAML configuration passed to <code>p4monitor_locks.sh</code> with <code>-c</code>. Existing TCP state is retained; after re-enabling, the next sample is compared with the last saved sample.</p>
+</div>
+<div class="paragraph">
+<p>For process identification, the collector first tries <code>ss</code> with non-interactive <code>sudo</code>; if that fails, it logs a warning and retries without sudo. Privileged collection requires the service user to have appropriate passwordless sudo permission for <code>ss</code>. Without sufficient process visibility, socket metrics can still be collected, but PID, user, command, and program may be unknown.</p>
+</div>
+<div class="paragraph">
+<p>The log includes a TCP summary and an analysis of potentially problematic connections. The analysis flags a persist timer or an increase in retransmissions, and flags send queues of at least 1 MiB or RTT of at least 150 ms when observed in two consecutive successful samples. These are investigation hints, not diagnoses. Comparisons use the previous successful sample from a per-server state file in the metrics directory, matching socket cookie and endpoints; new or unmatched sockets cannot be compared. Connections that begin and end between samples are not observed.</p>
+</div>
+<div class="paragraph">
 <p>The detailed lock-monitoring installation and troubleshooting information is in <a href="P4Prometheus_Installation.adoc">P4Prometheus Installation</a>.</p>
+</div>
+<div class="sect3">
+<h4 id="_potential_enhancement_tcp_socket_memory">5.3.1. Potential Enhancement: TCP Socket Memory</h4>
+<div class="paragraph">
+<p>The following metrics and checks are proposals, not currently implemented.
+Adding <code>-m</code> to the <code>ss</code> options while retaining <code>-e</code> would expose socket memory information (<code>skmem</code>) for per-server aggregation without client or PID labels:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>p4_tcp_socket_receive_memory_bytes</code>: sum of receive memory (<code>r</code>), for tracking receive-memory trends.</p>
+</li>
+<li>
+<p><code>p4_tcp_socket_send_queued_memory_bytes</code>: sum of queued send memory (<code>w</code>), for tracking send-memory pressure.</p>
+</li>
+<li>
+<p><code>p4_tcp_socket_backlog_memory_bytes</code>: sum of backlog memory (<code>bl</code>), for tracking receive backlog.</p>
+</li>
+<li>
+<p><code>p4_tcp_socket_receive_buffer_utilization_max_ratio</code>: maximum per-socket <code>r / rb</code> (receive memory divided by receive-buffer limit), for identifying connections approaching their limit.</p>
+</li>
+<li>
+<p><code>p4_tcp_socket_drops_observed_total</code>: accumulated increases in socket drops (<code>d</code>), tracked across samples using socket cookies.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Potential checks include alerting on <code>increase(p4_tcp_socket_drops_observed_total[10m]) &gt; 0</code>, investigating receive-buffer utilization above 90% for 10 minutes, and correlating queued send memory with send queues and persist timers. Thresholds should be tuned to the server; high utilization alone does not establish a fault.</p>
+</div>
+<div class="paragraph">
+<p>The drop count is cumulative per socket, so an existing nonzero value is not necessarily recent. A sampled counter would miss drops on sockets that open and close between runs. Missing <code>skmem</code> data should be reported as unavailable rather than treated as zero.</p>
+</div>
 </div>
 </div>
 </div>
@@ -1252,6 +1301,50 @@ names are generated from keys returned by <code>p4d --show-realtime</code>; the
 <td class="tableblock halign-left valign-top"><p class="tableblock">meta db write locks</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_collection_success</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Whether <code>ss</code> TCP collection succeeded (1=yes, 0=no)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_established_connections</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Established TCP connections to p4d</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_send_queue_bytes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Total TCP send queue bytes for p4d connections</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_receive_queue_bytes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Total TCP receive queue bytes for p4d connections</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_max_send_queue_bytes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Largest TCP send queue for a p4d connection</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_persist_connections</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">TCP connections with a persist timer</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_rtt_mean_seconds</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Mean RTT of connections reporting RTT data</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_rtt_max_seconds</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum RTT of connections reporting RTT data</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_rtt_samples</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of connections reporting RTT data</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_retransmitting_connections</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Connections with retransmissions currently pending</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_tcp_retransmissions_total</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Retransmission deltas observed since collection began</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>p4_log_size</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Size of P4LOG in bytes</p></td>
 </tr>
@@ -1591,7 +1684,7 @@ names are generated from keys returned by <code>p4d --show-realtime</code>; the
 <div id="footer">
 <div id="footer-text">
 Version v2026.1<br>
-Last updated 2026-12-08 17:23:32 -0500
+Last updated 2026-12-09 14:59:38 UTC
 </div>
 </div>
 </body>

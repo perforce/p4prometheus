@@ -122,7 +122,8 @@ def main():
         if sample:
             time.sleep(args.interval)
         try:
-            result = subprocess.run(command, capture_output=True, text=True, check=True)
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    universal_newlines=True, check=True)
             if result.stderr:
                 print("ss: " + result.stderr.strip(), file=sys.stderr)
             records = parse_ss(result.stdout)
