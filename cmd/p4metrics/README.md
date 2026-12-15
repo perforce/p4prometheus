@@ -67,7 +67,7 @@ Run `p4metrics --sample.config > p4metrics.yaml` to create an example.
 
 Note that [the installer](../../scripts/install_p4prom.sh) will create a default version of this file - suitable for SDP and non-SDP
 
-## Helix Authentication Service monitoring
+## P4 Authentication Service monitoring
 
 `monitor_p4auth` defaults to `true`: when the `Auth::loginhook` extension is
 present, p4metrics connects to its configured HAS URL to collect certificate
@@ -450,25 +450,25 @@ $ curl https://p4search.das.perforce.com:443/api/v1/status
   "data": [
     {
       "name": "license",
-      "title": "Helix Core Search license",
+      "title": "P4 Search license",
       "status": "SUCCESS",
       "description": "License valid."
     },
     {
       "name": "p4-status",
-      "title": "Helix Core server connection",
+      "title": "P4 Server connection",
       "status": "SUCCESS",
       "description": "P4PORT: ssl:p4poke.perforce.com:1667"
     },
     {
       "name": "p4-auth",
-      "title": "Helix Core Service authentication",
+      "title": "P4 Service authentication",
       "status": "SUCCESS",
       "description": "P4USER: svc-p4poke-p4search-auth"
     },
     {
       "name": "p4-index",
-      "title": "Helix Core Index authentication",
+      "title": "P4 Index authentication",
       "status": "SUCCESS",
       "description": "P4USER: svc-p4poke-p4search-auth"
     },
@@ -510,7 +510,7 @@ $ curl https://p4search.das.perforce.com:443/api/v1/status
     },
     {
       "name": "url-status",
-      "title": "Helix Search External Url",
+      "title": "P4 Search External Url",
       "status": "SUCCESS",
       "description": "OK: 200"
     },

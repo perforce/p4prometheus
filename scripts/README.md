@@ -12,17 +12,17 @@ Use the installer that matches the host role:
 | Host role | Installer | Main components |
 | --- | --- | --- |
 | Monitoring server | `install_prom_graf.sh` | Prometheus, VictoriaMetrics, Grafana, Alertmanager, node_exporter, optional Pushgateway and Pint |
-| Helix Core server | `install_p4prom.sh` | p4prometheus, p4metrics, lock monitor, node_exporter |
-| Helix Proxy server | `install_p4proxyprom.sh` | p4proxyprometheus, node_exporter |
+| P4 Server | `install_p4prom.sh` | p4prometheus, p4metrics, lock monitor, node_exporter |
+| P4 Proxy server | `install_p4proxyprom.sh` | p4proxyprometheus, node_exporter |
 | Other monitored host | `install_node.sh` | node_exporter |
 
-For an SDP Helix Core server with instance `1`:
+For an SDP P4 Server with instance `1`:
 
 ```bash
 sudo ./install_p4prom.sh 1
 ```
 
-For a non-SDP Helix Core server, first review the required connection and path
+For a non-SDP P4 Server, first review the required connection and path
 arguments:
 
 ```bash
@@ -40,10 +40,11 @@ them through `sudo`.
 | `install_prom_graf.sh` | Install the monitoring-server stack. |
 | `update_prom_graf.sh` | Update the monitoring-server stack, retaining stored paths and settings. |
 | `migrate_prom_graf_data.sh` | Move monitoring-server runtime data to a different base path. Start with `--dry-run`. |
-| `install_p4prom.sh` | Install all Helix Core host monitoring components. |
-| `update_p4prom.sh` | Update Helix Core host monitoring components and refresh their systemd units. |
+| `install_p4prom.sh` | Install all P4 Server host monitoring components. |
+| `update_p4prom.sh` | Update P4 Server host monitoring components and refresh their systemd units. |
 | `install_p4proxyprom.sh` / `update_p4proxyprom.sh` | Install or update a single proxy collector and node_exporter; see [proxy instructions](../cmd/p4proxyprometheus/README.md). |
-| `install_node.sh` / `update_node.sh` | Install or update node_exporter on a non-Helix-Core host. |
+| `uninstall_prom_graf.sh` / `uninstall_p4prom.sh` / `uninstall_p4proxyprom.sh` | Remove what the matching installer installed (monitoring server, P4 Server, P4 Proxy). Keep configuration and data unless asked; start with `--dry-run`. |
+| `install_node.sh` / `update_node.sh` | Install or update node_exporter on a host that is not a P4 Server. |
 | `install_lslocks.sh` | Install only lock monitoring for legacy or limited deployments. |
 | `check_for_updates.sh` | Download current scripts into the installed script directory. It updates and re-executes itself first. |
 | `p4monitor_locks.sh` | Wrapper that prepares the Perforce environment and starts `monitor_locks.py`. |
@@ -57,7 +58,7 @@ units when installing `p4monitor_locks`.
 
 ## Installed Paths and State
 
-For an SDP Helix Core installation, the standard locations are:
+For an SDP P4 Server installation, the standard locations are:
 
 | Purpose | Path |
 | --- | --- |
@@ -66,7 +67,7 @@ For an SDP Helix Core installation, the standard locations are:
 | Metrics directory | `/p4/metrics` |
 | Installer state | `/p4/common/site/config/p4prom_install.env` |
 
-For a non-SDP Helix Core installation, configuration defaults to
+For a non-SDP P4 Server installation, configuration defaults to
 `/etc/p4prometheus`, binaries default to `/usr/local/bin`, and metrics default
 to `/hxlogs/metrics`. `install_p4prom.sh` records selected paths in
 `p4prom_install.env`; `update_p4prom.sh` reads that state automatically. Command
@@ -135,7 +136,7 @@ of `-a`. Do not disable SELinux to work around the failure.
 
 ## Generated Services
 
-The Helix Core installer/updater writes units to `/etc/systemd/system/` and
+The P4 Server installer/updater writes units to `/etc/systemd/system/` and
 regenerates them on each update. Do not make durable local changes directly to
 these generated unit files; use configuration files or extend the generated unit
 with a systemd drop-in when required.

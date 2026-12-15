@@ -23,7 +23,7 @@ issue proposes an analogous script (or scripts) for P4Prometheus.
 ## Proposed scope
 
 - [ ] Design an uninstall/reset script (or one per role: monitoring server
-      vs. Helix Core server) that removes/stops/disables the systemd
+      vs. P4 Server) that removes/stops/disables the systemd
       services, binaries, and config installed by the corresponding
       `install_*.sh` script.
 - [ ] Decide behavior for the data directory (`-d`) and any collected

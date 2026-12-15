@@ -4,8 +4,8 @@ The recommended installation and upgrade path uses the supplied scripts. The can
 
 It covers:
 
-- Automated installation for monitoring servers, Helix Core servers, and other monitored hosts.
-- Upgrades, offline installations, persistent state, dedicated data volumes, retention, and additional scrape targets.
+- Automated installation for monitoring servers, P4 Servers, and other monitored hosts.
+- Upgrades, uninstalling and starting over, offline installations, persistent state, dedicated data volumes, retention, and additional scrape targets.
 - Verification and troubleshooting.
 - Component-by-component manual installation for environments where scripts cannot be used.
 

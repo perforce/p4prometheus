@@ -2,16 +2,16 @@
 
 ![Support](https://img.shields.io/badge/Support-Community-yellow.svg)
 
-P4Prometheus integrates Perforce Helix Core Server (`p4d`) with [Prometheus](https://prometheus.io/), Grafana, and optional VictoriaMetrics storage. It collects metrics from p4d logs, `p4 monitor`, and related sources for dashboards and alerting.
+P4Prometheus integrates Perforce P4 Server (`p4d`) with [Prometheus](https://prometheus.io/), Grafana, and optional VictoriaMetrics storage. It collects metrics from p4d logs, `p4 monitor`, and related sources for dashboards and alerting.
 
 The project includes:
 
 - `p4prometheus` for continuous p4d log parsing.
-- [`p4metrics`](cmd/p4metrics/README.md) for supplementary Helix Core and SDP metrics.
-- [`p4proxyprometheus`](cmd/p4proxyprometheus/README.md) for Helix Proxy log metrics.
+- [`p4metrics`](cmd/p4metrics/README.md) for supplementary P4 Server and SDP metrics.
+- [`p4proxyprometheus`](cmd/p4proxyprometheus/README.md) for P4 Proxy log metrics.
 - `monitor_locks.py` for Linux lock monitoring.
 - `p4logtail` and `p4plogtail` for completed-command JSON output.
-- Automated installation and upgrade scripts for monitoring servers, Helix Core servers, Helix Proxy servers, and node-exporter-only hosts.
+- Automated installation and upgrade scripts for monitoring servers, P4 Servers, P4 Proxy servers, and node-exporter-only hosts.
 
 ## Documentation
 

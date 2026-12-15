@@ -1524,3 +1524,139 @@ check_aws_cli_version() {
 
     msg "AWS CLI successfully installed/upgraded: $version_output"
 }
+
+# ============================================================
+# Uninstall helpers (used by uninstall_p4prom.sh and uninstall_prom_graf.sh)
+#
+# The uninstall scripts run their removal logic twice through these helpers:
+# first with UN_MODE=plan, which only prints what would be removed, then (after
+# confirmation, and never with --dry-run) with UN_MODE=run, which removes it.
+# Nothing here ever downloads anything.
+
+declare UN_MODE="plan"
+declare -i UN_RELOAD=0
+declare -i UN_COUNT=0
+
+# un_state_value: read KEY from a state (.env) file without executing it.
+# Prints the value with any surrounding quotes removed; prints nothing if absent.
+un_state_value() {
+    local file=$1 key=$2 value
+    [[ -f "$file" ]] || return 0
+    value=$(awk -F= -v key="$key" '$1 == key { print substr($0, length(key) + 2); exit }' "$file")
+    value=${value%\"}; value=${value#\"}
+    value=${value%\'}; value=${value#\'}
+    printf '%s' "$value"
+}
+
+# un_path_is_safe: refuse empty, relative, shallow or well-known system paths so that a
+# bad state file or option can never turn a removal into 'rm -rf /etc'.
+un_path_is_safe() {
+    local p=$1
+    [[ -n "$p" && "$p" == /* ]] || return 1
+    [[ "$p" != *..* && "$p" != *[[:space:]]* && "$p" != *'*'* && "$p" != *'?'* ]] || return 1
+    p=${p%/}
+    local depth
+    depth=$(awk -F/ '{print NF-1}' <<< "$p")
+    [[ $depth -ge 2 ]] || return 1
+    case "$p" in
+        /etc|/usr|/var|/home|/root|/opt|/p4|/hxlogs|/hxdepots|/hxmetadata|/data|/mnt|/boot|/bin|/sbin|\
+        /lib|/lib64|/tmp|/srv|/usr/local|/usr/local/bin|/usr/bin|/usr/sbin|/usr/share|/usr/lib|/var/lib|\
+        /var/log|/etc/systemd|/etc/systemd/system|/p4/common|/p4/common/site|/p4/common/bin)
+            return 1;;
+    esac
+    return 0
+}
+
+un_note() {
+    UN_COUNT+=1
+    if [[ "$UN_MODE" == "plan" ]]; then
+        msg "  - $*"
+    else
+        msg "  removed: $*"
+    fi
+}
+
+# un_file <path>: remove a file or symlink if it exists.
+un_file() {
+    local f=$1
+    [[ -e "$f" || -L "$f" ]] || return 0
+    un_path_is_safe "$f" || bail "Refusing to remove unsafe path: $f"
+    un_note "$f"
+    [[ "$UN_MODE" == "run" ]] && rm -f -- "$f"
+    return 0
+}
+
+# un_dir <path>: remove a directory tree if it exists. Refuses mount points.
+un_dir() {
+    local d=${1%/}
+    [[ -d "$d" ]] || return 0
+    un_path_is_safe "$d" || bail "Refusing to remove unsafe path: $d"
+    if command -v mountpoint >/dev/null 2>&1 && mountpoint -q "$d"; then
+        msg "  skipped: $d is a mount point (remove its contents yourself if you want them gone)"
+        return 0
+    fi
+    un_note "$d/ (directory and contents)"
+    [[ "$UN_MODE" == "run" ]] && rm -rf --one-file-system -- "$d"
+    return 0
+}
+
+# un_rmdir_if_empty <path>: remove a directory only if it is empty.
+un_rmdir_if_empty() {
+    local d=${1%/}
+    [[ -d "$d" ]] || return 0
+    un_path_is_safe "$d" || return 0
+    [[ -z "$(ls -A "$d" 2>/dev/null)" ]] || return 0
+    un_note "$d/ (empty directory)"
+    [[ "$UN_MODE" == "run" ]] && rmdir -- "$d"
+    return 0
+}
+
+# un_unit <name>: stop, disable and remove the systemd service (and timer, if any) <name>.
+# UN_SYSTEMD_DIR overrides /etc/systemd/system; it exists only so the sandbox tests can run safely.
+un_unit() {
+    local name=$1 u present=0 sd="${UN_SYSTEMD_DIR:-/etc/systemd/system}"
+    for u in "${name}.timer" "${name}.service"; do
+        [[ -f "$sd/$u" ]] && present=1
+    done
+    [[ $present -eq 1 ]] || return 0
+    UN_COUNT+=1
+    if [[ "$UN_MODE" == "plan" ]]; then
+        msg "  - systemd unit ${name} (stop, disable, remove ${sd}/${name}.*)"
+        return 0
+    fi
+    for u in "${name}.timer" "${name}.service"; do
+        if [[ -f "$sd/$u" ]]; then
+            systemctl disable --now "$u" >/dev/null 2>&1 || true
+            rm -f -- "$sd/$u"
+        fi
+    done
+    systemctl reset-failed "${name}.service" >/dev/null 2>&1 || true
+    UN_RELOAD=1
+    msg "  removed: systemd unit ${name}"
+}
+
+# un_selinux_context <path>: drop the bin_t file context the installers added (best effort).
+un_selinux_context() {
+    local f=$1
+    [[ "$UN_MODE" == "run" ]] || return 0
+    command -v semanage >/dev/null 2>&1 || return 0
+    semanage fcontext -d "$f" >/dev/null 2>&1 || true
+}
+
+# un_finish_units: reload systemd once after removing unit files.
+un_finish_units() {
+    if [[ "$UN_MODE" == "run" && $UN_RELOAD -eq 1 ]]; then
+        systemctl daemon-reload
+        UN_RELOAD=0
+    fi
+}
+
+# un_confirm <phrase-context>: require explicit confirmation before removing anything.
+# --yes skips the prompt; without a terminal and without --yes the script refuses to run.
+un_confirm() {
+    local assume_yes=$1 answer
+    [[ "$assume_yes" -eq 1 ]] && return 0
+    [[ -t 0 ]] || bail "Refusing to remove anything without confirmation (no terminal). Preview with --dry-run, or re-run with --yes to proceed."
+    read -r -p "Type REMOVE (in capitals) to continue, anything else to cancel: " answer
+    [[ "$answer" == "REMOVE" ]] || bail "Not confirmed; nothing was changed." 2
+}

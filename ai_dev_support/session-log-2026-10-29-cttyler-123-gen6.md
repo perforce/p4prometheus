@@ -23,21 +23,21 @@ yet, and nothing here is committed or pushed.
   starts as admin/admin; if the user changes it, they keep the new password in a
   root-only file on bsw-lab-ui (ask them where). Do not copy it anywhere.
 - The Gen6 hosts have SELinux disabled and firewalld inactive, so they will NOT
-  expose SELinux/firewall problems. The root volumes of the helix hosts have ~5.5G
+  expose SELinux/firewall problems. The root volumes of the P4 Server hosts have ~5.5G
   free, and the SDP volumes (/hxdepots, /hxlogs, /hxmetadata) are 88-100% full.
 
 ## Starting state (read-only survey)
-All five helix hosts had a 2021 p4prometheus v0.7.3 + node_exporter install from the
+All five P4 Server hosts had a 2021 p4prometheus v0.7.3 + node_exporter install from the
 lab image, with `p4prometheus.service` enabled but failed (SIGKILL when the lab was
-stopped). Decision (user): option 1, install over the top on the helix hosts; use the
+stopped). Decision (user): option 1, install over the top on the P4 Server hosts; use the
 jump box for clean-install and air-gap tests.
 
 ## Step 1: online install on Rocky 8 (done so far)
-- bsw-lab-ui: `install_prom_graf.sh -target <each helix>:9100 -grafana-setup` ->
+- bsw-lab-ui: `install_prom_graf.sh -target <each P4 Server host>:9100 -grafana-setup` ->
   exit 0, no warnings in the log, all five services active, health checks pass,
   Grafana P4 dashboard loads (user confirmed). Log: `/root/install_prom_graf.online.log`
   on bsw-lab-ui.
-- helix hosts: `install_p4prom.sh 1` over the top (scripts rsynced to
+- P4 Server hosts: `install_p4prom.sh 1` over the top (scripts rsynced to
   `/root/p4prom_scripts/` on each host). bos-helix-01 and bos-helix-02: exit 0,
   p4prometheus v0.7.3 -> v0.11.5, p4prometheus/node_exporter/p4metrics/
   p4monitor_locks.timer active, node_exporter serves 211-221 `p4_` metrics.
@@ -102,7 +102,7 @@ the dnf history showed `grafana` as the only package added; remaining difference
 `/root/install_prom_graf.online.log` (kept for comparison), dnf metadata, and the
 user's custom Grafana admin password file, which went away with `/etc/grafana` (the
 changed password is moot because grafana.db is gone; a new install is admin/admin).
-Prometheus on the jump box is gone, so nothing scrapes the helix hosts right now (their
+Prometheus on the jump box is gone, so nothing scrapes the P4 Server hosts right now (their
 new p4prometheus 0.11.5 / node_exporter stay installed and healthy).
 
 ## "What grows" audit: first data point (for the -d / data-volume work)
@@ -160,7 +160,7 @@ Decision (user): host firewall with a self-reverting safety, not AWS security gr
   the same five `-target` values as the online run. Expect the Grafana repo/GPG code,
   the Alertmanager template and the dashboards to fail; fix in separate commits.
 - After it passes: compare against `/root/install_prom_graf.online.log` and the set of
-  installed files, then repeat the helix-side check with `install_p4prom.sh 1
+  installed files, then repeat the P4 Server-side check with `install_p4prom.sh 1
   --local-tarballs-dir ...` on one host (its scripts need the tarballs there too).
 
 ## Step 3 results: air-gap install on bsw-lab-ui, Rocky 8 (2026-10-29)
@@ -171,7 +171,7 @@ when testing is finished, and tell the user); and the stock repos were disabled 
 plus `/etc/yum.repos.d/airgap-mirror.repo` pointing at `file:///root/airgap/repo`
 (still present, harmless). Rules are in `/root/airgap/airgap.nft`. Verified before
 installing: github.com, packages.grafana.com, grafana.com and raw.githubusercontent.com
-all refused immediately (curl exit 7); IMDS answered 200; ssh to the helix hosts worked;
+all refused immediately (curl exit 7); IMDS answered 200; ssh to the P4 Server hosts worked;
 ICMP to 10.0.0.x does not work (almost certainly the lab security group, not the rules).
 Lesson: `systemd-run --on-active` timers must be re-armed during a long session
 (did it twice); `pkill -f <pattern>` can kill your own shell if the pattern is in the
@@ -192,8 +192,8 @@ be listed in the air-gap doc's "what to download" checklist.
 A normalized diff of the online vs air-gap install logs was useless (PID noise from
 `systemctl status`); the state checks above are the evidence.
 
-## Step 4: helix-side air-gap install (bos-helix-02), PASSED
-User approved ("push them, and go ahead with the helix test"); the four step-3 commits
+## Step 4: P4 Server-side air-gap install (bos-helix-02), PASSED
+User approved ("push them, and go ahead with the P4 Server test"); the four step-3 commits
 were pushed first (origin at 9966dc0).
 - Host: bos-helix-02 (Rocky 8.10, python 3.6.8, system PyYAML 3.12, already on
   p4prometheus v0.11.5 from step 1). Installed `nftables` online first (dnf txn 20), staged
@@ -201,7 +201,7 @@ were pushed first (origin at 9966dc0).
   (`file://`, gpgcheck=0; http was not needed) and a fresh copy of `scripts/`.
 - Block: same `inet airgap` nft table (loopback, established, 10.0.0.0/24, 169.254/16,
   reject), 15 min `systemd-run` revert timer, stock repos disabled. github, grafana
-  and raw.githubusercontent refused (curl exit 7); ssh to the other helix hosts worked.
+  and raw.githubusercontent refused (curl exit 7); ssh to the other P4 Server hosts worked.
 - `install_p4prom.sh 1 --local-tarballs-dir <dir>`: exit 0. Used the local tarball/file
   for all three binaries, installed jq from the mirror, copied monitor_locks.py and
   p4monitor_locks.sh from the script dir, skipped check_for_updates.sh and the AWS CLI
@@ -213,7 +213,7 @@ were pushed first (origin at 9966dc0).
   `dnf history undo 20`; github http=200 again. jq was left installed (harmless).
   `/root/airgap_test/` remains on bos-helix-02 (scratch; safe to delete).
 
-## Step 5: Ubuntu 24 (Gen7), helix-side air-gap install on p4-05, PASSED
+## Step 5: Ubuntu 24 (Gen7), P4 Server-side air-gap install on p4-05, PASSED
 Doc rewrite (`a4a2c85`, `e793300`, HTML `424ea45`) was pushed first; user chose: regenerate
 the HTML but not the PDF; keep the Grafana GPG choice as an either/or; references stay on
 the `.adoc` (GitHub renders it, the committed HTML is rebuilt only before release).
@@ -242,7 +242,7 @@ the `.adoc` (GitHub renders it, the committed HTML is rebuilt only before releas
 - Master's updater-manifest change (`update_files.txt`) only affects `check_for_updates.sh`,
   which air-gap mode skips. Unit tests (29), `test_check_for_updates.sh` and
   `test_p4proxyprom_install.sh` pass.
-- Re-ran the helix-side air-gap install on p4-05 (Ubuntu 24) with the merged scripts and
+- Re-ran the P4 Server-side air-gap install on p4-05 (Ubuntu 24) with the merged scripts and
   `-m /p4metrics` (restores its metrics dir): exit 0, same local-source/skip messages,
   4 services active, 314 `p4_` metrics. Firewall and apt sources reverted afterwards.
 - Gen6 lab was not reachable (ssh timeout), so the Rocky 8 re-test is pending a new address.

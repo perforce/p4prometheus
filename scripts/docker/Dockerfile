@@ -58,7 +58,7 @@ CMD ["/usr/local/bin/run_rules_tests"]
 # FROM p4promtestbase AS p4promtest-nonsdp
 # Only possible when we have a p4d package available for the base OS, which is not the case for Rocky Linux 9 on ARM. So this is commented out for now.
 
-# RUN apt-get -y install helix-p4d
+# RUN apt-get -y install p4-server
 
 # ADD docker/setup_nonsdp.sh /root/
 # ADD docker/run_p4prom_tests.sh /root/

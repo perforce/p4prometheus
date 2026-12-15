@@ -27,7 +27,7 @@ in a file in the repo. This is a draft section to merge into that body.
   services (Grafana) instead of reporting a false failure.
 - Installers now restart `node_exporter` and other services when their unit
   file changes; previously a changed unit was not picked up until a manual
-  restart (running `install_node.sh` on a Helix Core host silently stopped
+  restart (running `install_node.sh` on a P4 Server host silently stopped
   `p4_*` metrics).
 - `update_p4prom.sh` on a host without an install now says to run
   `install_p4prom.sh`, and with `-nosdp` no longer needs a reachable p4d just

@@ -34,7 +34,7 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
 # -----------------------------
 # FROM p4metricstestbase AS p4metricstest-nonsdp
 
-# RUN apt-get -y install helix-p4d
+# RUN apt-get -y install p4-server
 
 # ADD docker/setup_nonsdp.sh /root/
 # ADD docker/run_p4prom_tests.sh /root/

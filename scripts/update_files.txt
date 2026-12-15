@@ -12,3 +12,5 @@ get_volume_info.sh
 create_dashboard.py
 dashboard.yaml
 upload_grafana_dashboard.sh
+uninstall_p4prom.sh
+uninstall_p4proxyprom.sh

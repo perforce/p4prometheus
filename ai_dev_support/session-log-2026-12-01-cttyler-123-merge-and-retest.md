@@ -46,7 +46,7 @@ refused (curl exit 7) in every run.
   script pinned to node_exporter 1.8.2: "Updating node_exporter: 1.12.1 -> 1.8.2" from the local
   tarball, other components up to date, Grafana step printed the air-gap note, all 5 health
   checks and 5 endpoint checks passed, exit 0. (This exercises a real update download branch.)
-- Clean reset, then `install_prom_graf.sh -target <5 helix> -grafana-setup
+- Clean reset, then `install_prom_graf.sh -target <5 P4 Server hosts> -grafana-setup
   --local-tarballs-dir`: exit 0, zero Warning/Error/Failed lines, Grafana installed from the local
   mirror, "datasource 'Victoria Metrics' and 4 of 4 dashboards imported", all five services
   active, 6 of 6 Prometheus targets up.
@@ -54,7 +54,7 @@ refused (curl exit 7) in every run.
   `update_p4prom.sh 1 --local-tarballs-dir` both exit 0; local tarballs and local monitor_locks
   scripts used, jq installed from the mirror, `check_for_updates.sh` and AWS CLI skipped, four
   services active, 211 `p4_` metrics, `p4monitor_locks.service` ran fine on python 3.6.
-Ubuntu 24 (p4-05, earlier today): same helix-side install and update, with wget hidden and the
+Ubuntu 24 (p4-05, earlier today): same P4 Server-side install and update, with wget hidden and the
 merged scripts: exit 0, 314 `p4_` metrics. The Ubuntu monitoring-server path is NOT tested (no
 suitable host; the user agreed to skip it for now), so the Grafana apt install in the air-gap
 branch of `install_prom_graf.sh` is untested.
@@ -76,6 +76,6 @@ branch of `install_prom_graf.sh` is untested.
 - `yum/dnf remove awscli` still runs before the AWS CLI v2 download when not using the flag.
 - Naming trap: `isubuntu=0` means Debian/Ubuntu in `update_prom_graf.sh` (inverted versus
   `install_prom_graf.sh`); left as is.
-- PR text uses the release-notes draft; the Gen6/Rocky and Ubuntu helix results above are the
+- PR text uses the release-notes draft; the Gen6/Rocky and Ubuntu P4 Server results above are the
   test evidence.
 - When the PR merges: delete or reuse the lab scratch dirs; #124 is next.
